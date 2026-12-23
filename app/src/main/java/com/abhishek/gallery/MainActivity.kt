@@ -1,6 +1,7 @@
 package com.abhishek.gallery
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -28,7 +29,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
-data class MediaItem(val uri: Uri, val name: String, val folder: String, val dateTaken: Long, val path: String)
+data class MediaItem(val uri: Uri, val name: String, val folder: String, val dateAdded: Long, val dateTaken: Long, val path: String)
 sealed class GridRow {
     data class Header(val title: String) : GridRow()
     data class Photo(val item: MediaItem) : GridRow()
@@ -45,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private val albumSpanCount = 3
     private var allPhotos = listOf<MediaItem>()
     private var currentTab = 0 // 0=Photos, 1=Albums, 2=Bin
+    private var sortMode = 0   // 0=Latest Added, 1=Date Taken, 2=Oldest First
     private var selectedAlbum: String? = null
     private val binDir by lazy { File(Environment.getExternalStorageDirectory(), "OneFastGallery/.Bin").apply { mkdirs() } }
     private val prefs by lazy { getSharedPreferences("onefast_prefs", MODE_PRIVATE) }
@@ -52,19 +54,33 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         photoSpanCount = prefs.getInt("photo_span_count", 4).coerceIn(2, 6)
+        sortMode = prefs.getInt("sort_mode", 0).coerceIn(0, 2)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0B0F1A"))
         }
 
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(32, 36, 20, 16)
+        }
         titleText = TextView(this).apply {
             text = "Photos"
             textSize = 20f
             setTextColor(Color.WHITE)
-            setPadding(32, 40, 32, 20)
         }
-        root.addView(titleText)
+        val sortBtn = TextView(this).apply {
+            text = "⇅"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            setPadding(24, 8, 24, 8)
+            setOnClickListener { showSortDialog() }
+        }
+        headerRow.addView(titleText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(sortBtn)
+        root.addView(headerRow)
 
         gridLayoutManager = GridLayoutManager(this, photoSpanCount)
         adapter = PhotoAdapter(
@@ -90,19 +106,13 @@ class MainActivity : AppCompatActivity() {
 
         scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                if (currentTab == 1 && selectedAlbum == null) return false // Albums stays fixed 3-col
+                if (currentTab == 1 && selectedAlbum == null) return false
                 if (detector.scaleFactor > 1.15f && photoSpanCount > 2) {
-                    photoSpanCount--
-                    prefs.edit().putInt("photo_span_count", photoSpanCount).apply()
-                    gridLayoutManager.spanCount = photoSpanCount
-                    adapter.notifyDataSetChanged()
-                    return true
+                    photoSpanCount--; prefs.edit().putInt("photo_span_count", photoSpanCount).apply()
+                    gridLayoutManager.spanCount = photoSpanCount; adapter.notifyDataSetChanged(); return true
                 } else if (detector.scaleFactor < 0.85f && photoSpanCount < 6) {
-                    photoSpanCount++
-                    prefs.edit().putInt("photo_span_count", photoSpanCount).apply()
-                    gridLayoutManager.spanCount = photoSpanCount
-                    adapter.notifyDataSetChanged()
-                    return true
+                    photoSpanCount++; prefs.edit().putInt("photo_span_count", photoSpanCount).apply()
+                    gridLayoutManager.spanCount = photoSpanCount; adapter.notifyDataSetChanged(); return true
                 }
                 return false
             }
@@ -131,15 +141,25 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.TRANSPARENT)
                 setOnClickListener {
-                    currentTab = idx
-                    selectedAlbum = null
-                    refreshView()
+                    currentTab = idx; selectedAlbum = null; refreshView()
                 }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(nav)
         setContentView(root)
         checkPermsAndLoad()
+    }
+
+    private fun showSortDialog() {
+        val options = arrayOf("Latest Added (Default)", "Date Taken", "Oldest First")
+        AlertDialog.Builder(this)
+            .setTitle("Sort Photos")
+            .setSingleChoiceItems(options, sortMode) { d, which ->
+                sortMode = which
+                prefs.edit().putInt("sort_mode", sortMode).apply()
+                d.dismiss()
+                loadPhotos()
+            }.show()
     }
 
     private fun checkPermsAndLoad() {
@@ -168,26 +188,31 @@ class MainActivity : AppCompatActivity() {
                     MediaStore.Images.Media._ID,
                     MediaStore.Images.Media.DISPLAY_NAME,
                     MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-                    MediaStore.Images.Media.DATE_TAKEN,
                     MediaStore.Images.Media.DATE_ADDED,
+                    MediaStore.Images.Media.DATE_TAKEN,
                     MediaStore.Images.Media.DATA
                 )
-                val sort = "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
+                val sort = when (sortMode) {
+                    1 -> "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
+                    2 -> "${MediaStore.Images.Media.DATE_ADDED} ASC"
+                    else -> "${MediaStore.Images.Media.DATE_ADDED} DESC"
+                }
                 contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, null, null, sort)?.use { c ->
                     val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                     val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                     val bucketCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-                    val takenCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
                     val addedCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                    val takenCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
                     val dataCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATA)
                     while (c.moveToNext()) {
                         val id = c.getLong(idCol)
                         val name = c.getString(nameCol) ?: ""
                         val folder = c.getString(bucketCol) ?: "Other"
-                        val taken = c.getLong(takenCol).takeIf { it > 0 } ?: (c.getLong(addedCol) * 1000L)
+                        val addedMs = c.getLong(addedCol) * 1000L
+                        val takenMs = c.getLong(takenCol).takeIf { it > 0 } ?: addedMs
                         val path = c.getString(dataCol) ?: ""
                         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-                        list.add(MediaItem(uri, name, folder, taken, path))
+                        list.add(MediaItem(uri, name, folder, addedMs, takenMs, path))
                     }
                 }
                 list
@@ -205,7 +230,8 @@ class MainActivity : AppCompatActivity() {
         val yesterday = fmt.format(cal.time)
         var lastHeader = ""
         items.forEach { item ->
-            val rawDate = fmt.format(Date(item.dateTaken))
+            val ts = if (sortMode == 1) item.dateTaken else item.dateAdded
+            val rawDate = fmt.format(Date(ts))
             val header = when (rawDate) {
                 today -> "Today"
                 yesterday -> "Yesterday"
@@ -243,7 +269,7 @@ class MainActivity : AppCompatActivity() {
             2 -> {
                 gridLayoutManager.spanCount = photoSpanCount
                 val binFiles = binDir.listFiles()?.sortedByDescending { it.lastModified() }?.map {
-                    MediaItem(Uri.fromFile(it), it.name, "Bin", it.lastModified(), it.absolutePath)
+                    MediaItem(Uri.fromFile(it), it.name, "Bin", it.lastModified(), it.lastModified(), it.absolutePath)
                 } ?: emptyList()
                 titleText.text = "Bin (${binFiles.size})"
                 adapter.submit(buildDateGroupedRows(binFiles), showFolder = false)
@@ -252,10 +278,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
-        if (currentTab == 1 && selectedAlbum != null) {
-            selectedAlbum = null
-            refreshView()
-        } else super.onBackPressed()
+        if (currentTab == 1 && selectedAlbum != null) { selectedAlbum = null; refreshView() }
+        else super.onBackPressed()
     }
 
     override fun onResume() {
@@ -276,9 +300,7 @@ class MainActivity : AppCompatActivity() {
         private var showFolder = false
 
         fun submit(newRows: List<GridRow>, showFolder: Boolean) {
-            rows = newRows
-            this.showFolder = showFolder
-            notifyDataSetChanged()
+            rows = newRows; this.showFolder = showFolder; notifyDataSetChanged()
         }
 
         fun isHeader(pos: Int) = rows.getOrNull(pos) is GridRow.Header
@@ -291,9 +313,7 @@ class MainActivity : AppCompatActivity() {
             return if (viewType == 0) {
                 val tv = TextView(parent.context).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    setTextColor(Color.parseColor("#CBD5E1"))
-                    textSize = 14f
-                    setPadding(24, 28, 24, 10)
+                    setTextColor(Color.parseColor("#CBD5E1")); textSize = 14f; setPadding(24, 28, 24, 10)
                 }
                 HeaderVH(tv)
             } else {
@@ -304,30 +324,19 @@ class MainActivity : AppCompatActivity() {
                 }
                 val tv = TextView(parent.context).apply {
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-                    setBackgroundColor(Color.parseColor("#99000000"))
-                    setTextColor(Color.WHITE)
-                    textSize = 11f
-                    setPadding(6, 4, 6, 4)
-                    maxLines = 1
+                    setBackgroundColor(Color.parseColor("#99000000")); setTextColor(Color.WHITE); textSize = 11f; setPadding(6, 4, 6, 4); maxLines = 1
                 }
-                box.addView(iv)
-                box.addView(tv)
-                PhotoVH(box, iv, tv)
+                box.addView(iv); box.addView(tv); PhotoVH(box, iv, tv)
             }
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val row = rows[position]
-            if (holder is HeaderVH && row is GridRow.Header) {
-                holder.tv.text = row.title
-            } else if (holder is PhotoVH && row is GridRow.Photo) {
+            if (holder is HeaderVH && row is GridRow.Header) holder.tv.text = row.title
+            else if (holder is PhotoVH && row is GridRow.Photo) {
                 val size = holder.box.resources.displayMetrics.widthPixels / getSpan()
                 holder.box.layoutParams = ViewGroup.LayoutParams(size, size)
-                Glide.with(holder.img.context)
-                    .load(row.item.uri)
-                    .diskCacheStrategy(DiskCacheStrategy.ALL)
-                    .thumbnail(0.15f)
-                    .into(holder.img)
+                Glide.with(holder.img.context).load(row.item.uri).diskCacheStrategy(DiskCacheStrategy.ALL).thumbnail(0.15f).into(holder.img)
                 holder.label.text = row.item.folder
                 holder.label.visibility = if (showFolder) View.VISIBLE else View.GONE
                 holder.box.setOnClickListener { onClick(row.item) }

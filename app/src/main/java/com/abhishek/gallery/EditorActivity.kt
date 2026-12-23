@@ -76,9 +76,13 @@ class EditorActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         loadPrefs()
 
-        val uriStr = intent.getStringExtra("image_uri") ?: return finish()
-        sourcePath = intent.getStringExtra("image_path") ?: ""
-        val uri = Uri.parse(uriStr)
+        val uri: Uri = if (intent.action == android.content.Intent.ACTION_SEND) {
+            intent.getParcelableExtra<Uri>(android.content.Intent.EXTRA_STREAM) ?: return finish()
+        } else {
+            val uriStr = intent.getStringExtra("image_uri") ?: return finish()
+            sourcePath = intent.getStringExtra("image_path") ?: ""
+            Uri.parse(uriStr)
+        }
 
         val bitmap = decodeFastScaled(uri, 2048)?.copy(Bitmap.Config.ARGB_8888, true) ?: return finish()
 
@@ -139,10 +143,23 @@ class EditorActivity : AppCompatActivity() {
         toolBar.addView(dot2)
         toolBar.addView(dot3)
 
+        // Edit Lock / Unlock toggle right next to Pen
+        val lockBtn = TextView(this).apply {
+            text = "🔒"; textSize = 18f; setTextColor(Color.parseColor("#F5B82E")); gravity = Gravity.CENTER
+            setPadding(14, 10, 14, 10)
+            setOnClickListener {
+                val unlock = (text == "🔒")
+                text = if (unlock) "🔓" else "🔒"
+                setTextColor(if (unlock) Color.parseColor("#22C55E") else Color.parseColor("#F5B82E"))
+                canvasView.setMode(if (unlock) ProOneCanvasView.Mode.PEN else ProOneCanvasView.Mode.VIEW)
+            }
+        }
+        toolBar.addView(lockBtn)
+
         // Pen (200ms hold = Pen Color + Size)
         toolBar.addView(makeHoldToolBtn("✒", Color.WHITE,
             onTap = { canvasView.setMode(ProOneCanvasView.Mode.PEN) },
-            onHold = { showUnifiedPicker("Pen Color & Size", quickColors[activeQuickIdx], penSize.toInt(), 3, 28) { c, s ->
+            onHold = { showUnifiedPicker("Pen Color & Size", quickColors[activeQuickIdx], penSize.toInt(), 1, 28) { c, s ->
                 quickColors[activeQuickIdx] = c; penSize = s.toFloat()
                 savePrefs(); refreshDots()
                 canvasView.setPenColor(c); canvasView.setPenSize(penSize)
@@ -233,7 +250,7 @@ class EditorActivity : AppCompatActivity() {
         var held = false
         val r = Runnable {
             held = true; activeQuickIdx = idx; refreshDots(); savePrefs()
-            showUnifiedPicker("Pen ${idx + 1} Color & Size", quickColors[idx], penSize.toInt(), 3, 28) { c, s ->
+            showUnifiedPicker("Pen ${idx + 1} Color & Size", quickColors[idx], penSize.toInt(), 1, 28) { c, s ->
                 quickColors[idx] = c; penSize = s.toFloat()
                 savePrefs(); refreshDots()
                 canvasView.setPenColor(c); canvasView.setPenSize(penSize)
@@ -337,6 +354,11 @@ class EditorActivity : AppCompatActivity() {
             if (orig != null && orig.exists()) {
                 orig.copyTo(File(binDir, "${System.currentTimeMillis()}_${orig.name}"), overwrite = true)
                 FileOutputStream(orig).use { edited.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            } else {
+                val outDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "OneFastGallery").apply { mkdirs() }
+                val outFile = File(outDir, "Edit_${System.currentTimeMillis()}.jpg")
+                FileOutputStream(outFile).use { edited.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                android.media.MediaScannerConnection.scanFile(this, arrayOf(outFile.absolutePath), arrayOf("image/jpeg"), null)
             }
         }.start()
         Toast.makeText(this, "Saved! Original moved to Bin", Toast.LENGTH_SHORT).show()
@@ -349,8 +371,8 @@ class ProOneCanvasView(
     private var baseBitmap: Bitmap,
     private val onOverlayState: (hasImage: Boolean, isCropMode: Boolean) -> Unit
 ) : View(context) {
-    enum class Mode { PEN, HIGHLIGHTER, TAPE, ERASER, OVERLAY }
-    private var mode = Mode.PEN
+    enum class Mode { VIEW, PEN, HIGHLIGHTER, TAPE, ERASER, OVERLAY }
+    private var mode = Mode.VIEW
     private var overlayCropMode = false
 
     private var viewScale = 1f; private var panX = 0f; private var panY = 0f
@@ -619,6 +641,8 @@ class ProOneCanvasView(
             } else if (event.action == MotionEvent.ACTION_UP) activeHandle = Handle.NONE
             return true
         }
+
+        if (mode == Mode.VIEW) return true
 
         if (mode == Mode.TAPE) {
             when (event.action) {
