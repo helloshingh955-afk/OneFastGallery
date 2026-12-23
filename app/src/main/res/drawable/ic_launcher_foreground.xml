@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer rounded photo frame with soft white-cyan stroke -->
+    <path
+        android:fillColor="#15FFFFFF"
+        android:strokeWidth="4.5"
+        android:pathData="M33,29 L75,29 C79,29 82,32 82,36 L82,72 C82,76 79,79 75,79 L33,79 C29,79 26,76 26,72 L26,36 C26,32 29,29 33,29 Z">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="26"
+                android:startY="29"
+                android:endX="82"
+                android:endY="79"
+                android:type="linear">
+                <item android:color="#38BDF8" android:offset="0.0" />
+                <item android:color="#818CF8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Golden-Orange Sun -->
+    <path android:pathData="M41,44m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="35"
+                android:startY="38"
+                android:endX="47"
+                android:endY="50"
+                android:type="linear">
+                <item android:color="#FDE047" android:offset="0.0" />
+                <item android:color="#F97316" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Back Mountain Peak (Indigo-Blue) -->
+    <path
+        android:fillColor="#6366F1"
+        android:pathData="M31,74 L48,51 L63,74 Z" />
+
+    <!-- Front Mountain Peak (Cyan-Teal Gradient) -->
+    <path android:pathData="M47,74 L63,54 L77,74 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="63"
+                android:startY="54"
+                android:endX="63"
+                android:endY="74"
+                android:type="linear">
+                <item android:color="#2DD4BF" android:offset="0.0" />
+                <item android:color="#0EA5E9" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Emerald Fast Lightning Badge on top-right corner -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M80,20m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M82,13 L75,21 L80,21 L78,27 L85,19 L80,19 Z" />
+</vector>
