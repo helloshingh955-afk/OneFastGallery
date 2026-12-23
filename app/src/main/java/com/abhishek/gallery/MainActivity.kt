@@ -148,7 +148,7 @@ class MainActivity : AppCompatActivity() {
                         val row = this@MainActivity.adapter.getRow(pos)
                         if (row is GridRow.Photo && !selectedPaths.contains(row.item.path)) {
                             selectedPaths.add(row.item.path)
-                            this@MainActivity.this@MainActivity.adapter.notifyItemChanged(pos)
+                            this@MainActivity.adapter.notifyItemChanged(pos)
                             titleText.text = "${selectedPaths.size} Selected"
                         }
                     }
