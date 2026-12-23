@@ -6,6 +6,7 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
@@ -39,6 +41,8 @@ class MainActivity : AppCompatActivity() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private lateinit var recycler: RecyclerView
     private lateinit var titleText: TextView
+    private lateinit var multiBar: LinearLayout
+    private lateinit var navBar: LinearLayout
     private lateinit var adapter: PhotoAdapter
     private lateinit var gridLayoutManager: GridLayoutManager
     private lateinit var scaleDetector: ScaleGestureDetector
@@ -46,16 +50,17 @@ class MainActivity : AppCompatActivity() {
     private val albumSpanCount = 3
     private var allPhotos = listOf<MediaItem>()
     private var currentTab = 0 // 0=Photos, 1=Albums, 2=Bin
-    private var sortMode = 0   // 0=Latest Added, 1=Date Taken, 2=Oldest First
+    private var sortMode = 0   // 0=Latest Added, 1=Date Taken, 2=Oldest First, 3=Month-wise
     private var selectedAlbum: String? = null
+    private var multiSelectMode = false
+    private val selectedPaths = linkedSetOf<String>()
     private val binDir by lazy { File(Environment.getExternalStorageDirectory(), "OneFastGallery/.Bin").apply { mkdirs() } }
-    val starDir by lazy { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Starred").apply { mkdirs() } }
     private val prefs by lazy { getSharedPreferences("onefast_prefs", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         photoSpanCount = prefs.getInt("photo_span_count", 4).coerceIn(2, 6)
-        sortMode = prefs.getInt("sort_mode", 0).coerceIn(0, 2)
+        sortMode = prefs.getInt("sort_mode", 0).coerceIn(0, 3)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -67,16 +72,9 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(32, 36, 20, 16)
         }
-        titleText = TextView(this).apply {
-            text = "Photos"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-        }
+        titleText = TextView(this).apply { text = "Photos"; textSize = 20f; setTextColor(Color.WHITE) }
         val sortBtn = TextView(this).apply {
-            text = "⇅"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            setPadding(24, 8, 24, 8)
+            text = "⇅"; textSize = 22f; setTextColor(Color.WHITE); setPadding(24, 8, 24, 8)
             setOnClickListener { showSortDialog() }
         }
         headerRow.addView(titleText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -86,18 +84,17 @@ class MainActivity : AppCompatActivity() {
         gridLayoutManager = GridLayoutManager(this, photoSpanCount)
         adapter = PhotoAdapter(
             getSpan = { if (currentTab == 1 && selectedAlbum == null) albumSpanCount else photoSpanCount },
+            isSelected = { path -> selectedPaths.contains(path) },
             onClick = { item ->
-                if (currentTab == 1 && selectedAlbum == null) {
+                if (multiSelectMode) {
+                    toggleSelect(item.path)
+                } else if (currentTab == 1 && selectedAlbum == null) {
                     selectedAlbum = item.folder
                     refreshView()
+                } else if (currentTab == 2) {
+                    showBinItemDialog(item)
                 } else {
-                    val activeList = when (currentTab) {
-                        1 -> if (selectedAlbum != null) allPhotos.filter { it.folder == selectedAlbum } else allPhotos
-                        2 -> binDir.listFiles()?.sortedByDescending { it.lastModified() }?.map {
-                            MediaItem(Uri.fromFile(it), it.name, "Bin", it.lastModified(), it.lastModified(), it.absolutePath)
-                        } ?: emptyList()
-                        else -> allPhotos
-                    }
+                    val activeList = if (currentTab == 1 && selectedAlbum != null) allPhotos.filter { it.folder == selectedAlbum } else allPhotos
                     MediaSession.items = activeList
                     MediaSession.currentIndex = activeList.indexOfFirst { it.uri == item.uri }.coerceAtLeast(0)
                     startActivity(Intent(this, EditorActivity::class.java).apply {
@@ -105,6 +102,14 @@ class MainActivity : AppCompatActivity() {
                         putExtra("image_path", item.path)
                     })
                 }
+            },
+            onLongClick = { item ->
+                if (currentTab != 1 || selectedAlbum != null) {
+                    multiSelectMode = true
+                    toggleSelect(item.path)
+                    updateBottomBars()
+                }
+                true
             }
         )
         gridLayoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -133,42 +138,178 @@ class MainActivity : AppCompatActivity() {
             setHasFixedSize(true)
             setItemViewCacheSize(48)
             setOnTouchListener { _, event ->
-                if (event.pointerCount >= 2) scaleDetector.onTouchEvent(event)
+                if (event.pointerCount >= 2) {
+                    scaleDetector.onTouchEvent(event)
+                } else if (multiSelectMode && event.actionMasked == MotionEvent.ACTION_MOVE) {
+                    val child = findChildViewUnder(event.x, event.y)
+                    if (child != null) {
+                        val pos = getChildAdapterPosition(child)
+                        val row = adapter.getRow(pos)
+                        if (row is GridRow.Photo && !selectedPaths.contains(row.item.path)) {
+                            selectedPaths.add(row.item.path)
+                            adapter.notifyItemChanged(pos)
+                            titleText.text = "${selectedPaths.size} Selected"
+                        }
+                    }
+                }
                 false
             }
         }
         recycler.adapter = adapter
         root.addView(recycler, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val nav = LinearLayout(this).apply {
+        // Multi-Select Action Bar
+        multiBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(8, 12, 8, 20)
+            visibility = View.GONE
+        }
+        listOf(
+            "Share" to { shareSelected() },
+            "Move" to { batchMoveCopy(move = true) },
+            "Copy" to { batchMoveCopy(move = false) },
+            "Delete" to { batchDelete() },
+            "Cancel" to { exitMultiSelect() }
+        ).forEach { (label, act) ->
+            multiBar.addView(Button(this).apply {
+                text = label; textSize = 11f; setTextColor(Color.WHITE); setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener { act() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(multiBar)
+
+        navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#111827"))
             setPadding(16, 12, 16, 20)
         }
         listOf("Photos" to 0, "Albums" to 1, "Bin" to 2).forEach { (label, idx) ->
-            nav.addView(Button(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.TRANSPARENT)
-                setOnClickListener {
-                    currentTab = idx; selectedAlbum = null; refreshView()
-                }
+            navBar.addView(Button(this).apply {
+                text = label; setTextColor(Color.WHITE); setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener { currentTab = idx; selectedAlbum = null; exitMultiSelect(); refreshView() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        root.addView(nav)
+        root.addView(navBar)
         setContentView(root)
         checkPermsAndLoad()
     }
 
+    private fun toggleSelect(path: String) {
+        if (selectedPaths.contains(path)) selectedPaths.remove(path) else selectedPaths.add(path)
+        if (selectedPaths.isEmpty()) exitMultiSelect()
+        else { titleText.text = "${selectedPaths.size} Selected"; adapter.notifyDataSetChanged() }
+    }
+
+    private fun exitMultiSelect() {
+        multiSelectMode = false
+        selectedPaths.clear()
+        updateBottomBars()
+        refreshView()
+    }
+
+    private fun updateBottomBars() {
+        multiBar.visibility = if (multiSelectMode) View.VISIBLE else View.GONE
+        navBar.visibility = if (multiSelectMode) View.GONE else View.VISIBLE
+    }
+
+    private fun shareSelected() {
+        val uris = ArrayList<Uri>()
+        selectedPaths.forEach { p ->
+            val item = allPhotos.firstOrNull { it.path == p }
+            if (item != null) uris.add(item.uri)
+        }
+        if (uris.isNotEmpty()) {
+            val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "image/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Share Images"))
+        }
+        exitMultiSelect()
+    }
+
+    private fun batchMoveCopy(move: Boolean) {
+        val albums = MediaSession.allAlbums.toTypedArray()
+        if (albums.isEmpty()) return
+        val lv = ListView(this).apply {
+            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_list_item_1, albums) {
+                override fun getView(pos: Int, cv: View?, p: ViewGroup): View {
+                    return (super.getView(pos, cv, p) as TextView).apply { textSize = 13f; setPadding(32, 16, 32, 16) }
+                }
+            }
+        }
+        val dlg = AlertDialog.Builder(this).setTitle(if (move) "Move to Album" else "Copy to Album").setView(lv).create()
+        lv.setOnItemClickListener { _, _, idx, _ ->
+            val folder = albums[idx]
+            val destDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), folder).apply { mkdirs() }
+            selectedPaths.forEach { p ->
+                val src = File(p)
+                if (src.exists()) {
+                    val dst = File(destDir, src.name)
+                    src.copyTo(dst, overwrite = true)
+                    if (move && src.absolutePath != dst.absolutePath) {
+                        src.delete()
+                        MediaScannerConnection.scanFile(this, arrayOf(src.absolutePath), null, null)
+                    }
+                    MediaScannerConnection.scanFile(this, arrayOf(dst.absolutePath), arrayOf("image/jpeg"), null)
+                }
+            }
+            dlg.dismiss()
+            Toast.makeText(this, if (move) "Moved to $folder" else "Copied to $folder", Toast.LENGTH_SHORT).show()
+            exitMultiSelect()
+            loadPhotos()
+        }
+        dlg.show()
+    }
+
+    private fun batchDelete() {
+        selectedPaths.forEach { p ->
+            val f = File(p)
+            if (f.exists()) {
+                if (currentTab == 2) f.delete()
+                else {
+                    f.copyTo(File(binDir, "${System.currentTimeMillis()}_${f.name}"), overwrite = true)
+                    f.delete()
+                    MediaScannerConnection.scanFile(this, arrayOf(f.absolutePath), null, null)
+                }
+            }
+        }
+        Toast.makeText(this, if (currentTab == 2) "Deleted permanently" else "Moved to Bin", Toast.LENGTH_SHORT).show()
+        exitMultiSelect()
+        loadPhotos()
+    }
+
+    private fun showBinItemDialog(item: MediaItem) {
+        AlertDialog.Builder(this)
+            .setTitle(item.name)
+            .setPositiveButton("Recover") { _, _ ->
+                val f = File(item.path)
+                val destDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Recovered").apply { mkdirs() }
+                val cleanName = f.name.substringAfter("_", f.name)
+                val dst = File(destDir, cleanName)
+                f.copyTo(dst, overwrite = true)
+                f.delete()
+                MediaScannerConnection.scanFile(this, arrayOf(dst.absolutePath), arrayOf("image/jpeg"), null)
+                Toast.makeText(this, "Recovered to Pictures/Recovered", Toast.LENGTH_SHORT).show()
+                refreshView()
+            }
+            .setNegativeButton("Delete Permanently") { _, _ ->
+                File(item.path).delete()
+                Toast.makeText(this, "Deleted permanently", Toast.LENGTH_SHORT).show()
+                refreshView()
+            }
+            .setNeutralButton("Cancel", null)
+            .show()
+    }
+
     private fun showSortDialog() {
-        val options = arrayOf("Latest Added (Default)", "Date Taken", "Oldest First")
+        val options = arrayOf("Latest Added (Default)", "Date Taken", "Oldest First", "Month-wise")
         AlertDialog.Builder(this)
             .setTitle("Sort Photos")
             .setSingleChoiceItems(options, sortMode) { d, which ->
-                sortMode = which
-                prefs.edit().putInt("sort_mode", sortMode).apply()
-                d.dismiss()
-                loadPhotos()
+                sortMode = which; prefs.edit().putInt("sort_mode", sortMode).apply(); d.dismiss(); loadPhotos()
             }.show()
     }
 
@@ -195,12 +336,9 @@ class MainActivity : AppCompatActivity() {
             val items = withContext(Dispatchers.IO) {
                 val list = mutableListOf<MediaItem>()
                 val projection = arrayOf(
-                    MediaStore.Images.Media._ID,
-                    MediaStore.Images.Media.DISPLAY_NAME,
-                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-                    MediaStore.Images.Media.DATE_ADDED,
-                    MediaStore.Images.Media.DATE_TAKEN,
-                    MediaStore.Images.Media.DATA
+                    MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
+                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED,
+                    MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATA
                 )
                 val sort = when (sortMode) {
                     1 -> "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
@@ -228,29 +366,24 @@ class MainActivity : AppCompatActivity() {
                 list
             }
             allPhotos = items
+            MediaSession.allAlbums = items.map { it.folder }.distinct().sorted()
             refreshView()
         }
     }
 
-    private fun buildDateGroupedRows(items: List<MediaItem>): List<GridRow> {
+    private fun buildGroupedRows(items: List<MediaItem>): List<GridRow> {
         val rows = mutableListOf<GridRow>()
-        val fmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+        val fmt = if (sortMode == 3) SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+                  else SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
         val today = fmt.format(Date())
         val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
         val yesterday = fmt.format(cal.time)
         var lastHeader = ""
         items.forEach { item ->
             val ts = if (sortMode == 1) item.dateTaken else item.dateAdded
-            val rawDate = fmt.format(Date(ts))
-            val header = when (rawDate) {
-                today -> "Today"
-                yesterday -> "Yesterday"
-                else -> rawDate
-            }
-            if (header != lastHeader) {
-                rows.add(GridRow.Header(header))
-                lastHeader = header
-            }
+            val raw = fmt.format(Date(ts))
+            val header = if (sortMode == 3) raw else when (raw) { today -> "Today"; yesterday -> "Yesterday"; else -> raw }
+            if (header != lastHeader) { rows.add(GridRow.Header(header)); lastHeader = header }
             rows.add(GridRow.Photo(item))
         }
         return rows
@@ -261,7 +394,7 @@ class MainActivity : AppCompatActivity() {
             0 -> {
                 gridLayoutManager.spanCount = photoSpanCount
                 titleText.text = "Photos (${allPhotos.size})"
-                adapter.submit(buildDateGroupedRows(allPhotos), showFolder = false)
+                adapter.submit(buildGroupedRows(allPhotos), showFolder = false)
             }
             1 -> {
                 if (selectedAlbum == null) {
@@ -273,7 +406,7 @@ class MainActivity : AppCompatActivity() {
                     gridLayoutManager.spanCount = photoSpanCount
                     val filtered = allPhotos.filter { it.folder == selectedAlbum }
                     titleText.text = "$selectedAlbum (${filtered.size})"
-                    adapter.submit(buildDateGroupedRows(filtered), showFolder = false)
+                    adapter.submit(buildGroupedRows(filtered), showFolder = false)
                 }
             }
             2 -> {
@@ -282,50 +415,42 @@ class MainActivity : AppCompatActivity() {
                     MediaItem(Uri.fromFile(it), it.name, "Bin", it.lastModified(), it.lastModified(), it.absolutePath)
                 } ?: emptyList()
                 titleText.text = "Bin (${binFiles.size})"
-                adapter.submit(buildDateGroupedRows(binFiles), showFolder = false)
+                adapter.submit(buildGroupedRows(binFiles), showFolder = false)
             }
         }
     }
 
     override fun onBackPressed() {
-        if (currentTab == 1 && selectedAlbum != null) { selectedAlbum = null; refreshView() }
+        if (multiSelectMode) exitMultiSelect()
+        else if (currentTab == 1 && selectedAlbum != null) { selectedAlbum = null; refreshView() }
         else super.onBackPressed()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (allPhotos.isNotEmpty()) loadPhotos()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        scope.cancel()
-    }
+    override fun onResume() { super.onResume(); if (allPhotos.isNotEmpty()) loadPhotos() }
+    override fun onDestroy() { super.onDestroy(); scope.cancel() }
 
     class PhotoAdapter(
         private val getSpan: () -> Int,
-        private val onClick: (MediaItem) -> Unit
+        private val isSelected: (String) -> Boolean,
+        private val onClick: (MediaItem) -> Unit,
+        private val onLongClick: (MediaItem) -> Boolean
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         private var rows = listOf<GridRow>()
         private var showFolder = false
-
-        fun submit(newRows: List<GridRow>, showFolder: Boolean) {
-            rows = newRows; this.showFolder = showFolder; notifyDataSetChanged()
-        }
-
+        fun submit(newRows: List<GridRow>, showFolder: Boolean) { rows = newRows; this.showFolder = showFolder; notifyDataSetChanged() }
         fun isHeader(pos: Int) = rows.getOrNull(pos) is GridRow.Header
+        fun getRow(pos: Int) = rows.getOrNull(pos)
         override fun getItemViewType(position: Int) = if (isHeader(position)) 0 else 1
 
         class HeaderVH(val tv: TextView) : RecyclerView.ViewHolder(tv)
-        class PhotoVH(val box: FrameLayout, val img: ImageView, val label: TextView) : RecyclerView.ViewHolder(box)
+        class PhotoVH(val box: FrameLayout, val img: ImageView, val label: TextView, val tick: TextView) : RecyclerView.ViewHolder(box)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             return if (viewType == 0) {
-                val tv = TextView(parent.context).apply {
+                HeaderVH(TextView(parent.context).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     setTextColor(Color.parseColor("#CBD5E1")); textSize = 14f; setPadding(24, 28, 24, 10)
-                }
-                HeaderVH(tv)
+                })
             } else {
                 val box = FrameLayout(parent.context).apply { setPadding(2, 2, 2, 2) }
                 val iv = ImageView(parent.context).apply {
@@ -336,7 +461,12 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
                     setBackgroundColor(Color.parseColor("#99000000")); setTextColor(Color.WHITE); textSize = 11f; setPadding(6, 4, 6, 4); maxLines = 1
                 }
-                box.addView(iv); box.addView(tv); PhotoVH(box, iv, tv)
+                val tick = TextView(parent.context).apply {
+                    text = "✓"; textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                    setBackgroundColor(Color.parseColor("#CC10B981"))
+                    layoutParams = FrameLayout.LayoutParams(44, 44, Gravity.TOP or Gravity.END).apply { setMargins(4, 4, 4, 4) }
+                }
+                box.addView(iv); box.addView(tv); box.addView(tick); PhotoVH(box, iv, tv, tick)
             }
         }
 
@@ -349,7 +479,9 @@ class MainActivity : AppCompatActivity() {
                 Glide.with(holder.img.context).load(row.item.uri).diskCacheStrategy(DiskCacheStrategy.ALL).thumbnail(0.15f).into(holder.img)
                 holder.label.text = row.item.folder
                 holder.label.visibility = if (showFolder) View.VISIBLE else View.GONE
+                holder.tick.visibility = if (isSelected(row.item.path)) View.VISIBLE else View.GONE
                 holder.box.setOnClickListener { onClick(row.item) }
+                holder.box.setOnLongClickListener { onLongClick(row.item) }
             }
         }
 

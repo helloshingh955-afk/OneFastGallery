@@ -114,8 +114,7 @@ class EditorActivity : AppCompatActivity() {
                         putExtra("image_uri", nextItem.uri.toString())
                         putExtra("image_path", nextItem.path)
                     })
-                    if (dir > 0) overridePendingTransition(android.R.anim.slide_in_left, android.R.anim.slide_out_right)
-                    else overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                    overridePendingTransition(0, 0)
                     finish()
                 }
             }
@@ -292,19 +291,27 @@ class EditorActivity : AppCompatActivity() {
         if (sourcePath.isEmpty()) return
         val orig = File(sourcePath)
         if (!orig.exists()) return
-        val albums = MediaSession.items.map { it.folder }.distinct().sorted().toTypedArray()
+        val albums = MediaSession.allAlbums.ifEmpty { MediaSession.items.map { it.folder }.distinct().sorted() }.toTypedArray()
         if (albums.isEmpty()) return
-        AlertDialog.Builder(this)
-            .setTitle("Choose Album")
-            .setItems(albums) { _, idx ->
-                val folderName = albums[idx]
-                AlertDialog.Builder(this)
-                    .setTitle(folderName)
-                    .setPositiveButton("Move") { _, _ -> moveOrCopy(orig, folderName, move = true) }
-                    .setNeutralButton("Copy") { _, _ -> moveOrCopy(orig, folderName, move = false) }
-                    .setNegativeButton("Cancel", null)
-                    .show()
-            }.show()
+        val lv = ListView(this).apply {
+            adapter = object : ArrayAdapter<String>(this@EditorActivity, android.R.layout.simple_list_item_1, albums) {
+                override fun getView(pos: Int, cv: View?, p: ViewGroup): View {
+                    return (super.getView(pos, cv, p) as TextView).apply { textSize = 13f; setPadding(32, 16, 32, 16) }
+                }
+            }
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("Choose Album").setView(lv).create()
+        lv.setOnItemClickListener { _, _, idx, _ ->
+            dlg.dismiss()
+            val folderName = albums[idx]
+            AlertDialog.Builder(this)
+                .setTitle(folderName)
+                .setPositiveButton("Move") { _, _ -> moveOrCopy(orig, folderName, move = true) }
+                .setNeutralButton("Copy") { _, _ -> moveOrCopy(orig, folderName, move = false) }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        dlg.show()
     }
 
     private fun moveOrCopy(orig: File, folderName: String, move: Boolean) {
@@ -705,6 +712,9 @@ class ProOneCanvasView(
                 canvas.drawText("×", ov.rect.left, ov.rect.top + r * 0.35f, iconPaint.apply { textSize = r * 1.3f })
                 canvas.drawCircle(ov.rect.right, ov.rect.bottom, r, barPaint)
                 canvas.drawText("⤢", ov.rect.right, ov.rect.bottom + r * 0.35f, iconPaint.apply { textSize = r * 1.1f })
+                // Green ✓ Bake-in button at Top-Right
+                canvas.drawCircle(ov.rect.right, ov.rect.top, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981") })
+                canvas.drawText("✓", ov.rect.right, ov.rect.top + r * 0.35f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = r * 1.2f; typeface = Typeface.DEFAULT_BOLD })
             }
         }
         canvas.restore()
@@ -715,7 +725,13 @@ class ProOneCanvasView(
         if (event.pointerCount >= 2) {
             isMultiTouch = true; activePath = null
             val fx = (event.getX(0) + event.getX(1)) / 2f; val fy = (event.getY(0) + event.getY(1)) / 2f
-            if (event.actionMasked == MotionEvent.ACTION_MOVE) { panX += fx - lastFocusX; panY += fy - lastFocusY; invalidate() }
+            if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                val maxX = width * (viewScale - 1f) * 0.55f
+                val maxY = height * (viewScale - 1f) * 0.55f
+                panX = (panX + (fx - lastFocusX) * 0.65f).coerceIn(-maxX, maxX)
+                panY = (panY + (fy - lastFocusY) * 0.65f).coerceIn(-maxY, maxY)
+                invalidate()
+            }
             lastFocusX = fx; lastFocusY = fy; return true
         }
         if (isMultiTouch) {
@@ -763,6 +779,16 @@ class ProOneCanvasView(
         if (event.action == MotionEvent.ACTION_DOWN) {
             selectedOverlay?.let { sel ->
                 if (hypot(x - sel.rect.left, y - sel.rect.top) < tol) {
+                    overlays.remove(sel); selectedOverlay = null; overlayCropMode = false
+                    onOverlayState(false, false); invalidate(); return true
+                }
+                if (hypot(x - sel.rect.right, y - sel.rect.top) < tol) {
+                    // Bake overlay onto workLayer so you can draw/tape/erase over it!
+                    pushSnapshot()
+                    if (sel.bmp != null) {
+                        val srcInt = Rect(sel.src.left.toInt(), sel.src.top.toInt(), sel.src.right.toInt(), sel.src.bottom.toInt())
+                        workCanvas.drawBitmap(sel.bmp!!, srcInt, sel.rect, bitmapFilterPaint)
+                    } else drawWrappedText(workCanvas, sel)
                     overlays.remove(sel); selectedOverlay = null; overlayCropMode = false
                     onOverlayState(false, false); invalidate(); return true
                 }
