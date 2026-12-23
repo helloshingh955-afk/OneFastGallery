@@ -41,14 +41,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: PhotoAdapter
     private lateinit var gridLayoutManager: GridLayoutManager
     private lateinit var scaleDetector: ScaleGestureDetector
-    private var spanCount = 4
+    private var photoSpanCount = 4
+    private val albumSpanCount = 3
     private var allPhotos = listOf<MediaItem>()
     private var currentTab = 0 // 0=Photos, 1=Albums, 2=Bin
     private var selectedAlbum: String? = null
     private val binDir by lazy { File(Environment.getExternalStorageDirectory(), "OneFastGallery/.Bin").apply { mkdirs() } }
+    private val prefs by lazy { getSharedPreferences("onefast_prefs", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        photoSpanCount = prefs.getInt("photo_span_count", 4).coerceIn(2, 6)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -63,9 +66,9 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(titleText)
 
-        gridLayoutManager = GridLayoutManager(this, spanCount)
+        gridLayoutManager = GridLayoutManager(this, photoSpanCount)
         adapter = PhotoAdapter(
-            onSpanChange = { spanCount },
+            getSpan = { if (currentTab == 1 && selectedAlbum == null) albumSpanCount else photoSpanCount },
             onClick = { item ->
                 if (currentTab == 1 && selectedAlbum == null) {
                     selectedAlbum = item.folder
@@ -80,20 +83,24 @@ class MainActivity : AppCompatActivity() {
         )
         gridLayoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
             override fun getSpanSize(position: Int): Int {
-                return if (adapter.isHeader(position)) spanCount else 1
+                val activeSpan = if (currentTab == 1 && selectedAlbum == null) albumSpanCount else photoSpanCount
+                return if (adapter.isHeader(position)) activeSpan else 1
             }
         }
 
         scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                if (detector.scaleFactor > 1.15f && spanCount > 2) {
-                    spanCount--
-                    gridLayoutManager.spanCount = spanCount
+                if (currentTab == 1 && selectedAlbum == null) return false // Albums stays fixed 3-col
+                if (detector.scaleFactor > 1.15f && photoSpanCount > 2) {
+                    photoSpanCount--
+                    prefs.edit().putInt("photo_span_count", photoSpanCount).apply()
+                    gridLayoutManager.spanCount = photoSpanCount
                     adapter.notifyDataSetChanged()
                     return true
-                } else if (detector.scaleFactor < 0.85f && spanCount < 6) {
-                    spanCount++
-                    gridLayoutManager.spanCount = spanCount
+                } else if (detector.scaleFactor < 0.85f && photoSpanCount < 6) {
+                    photoSpanCount++
+                    prefs.edit().putInt("photo_span_count", photoSpanCount).apply()
+                    gridLayoutManager.spanCount = photoSpanCount
                     adapter.notifyDataSetChanged()
                     return true
                 }
@@ -216,21 +223,25 @@ class MainActivity : AppCompatActivity() {
     private fun refreshView() {
         when (currentTab) {
             0 -> {
+                gridLayoutManager.spanCount = photoSpanCount
                 titleText.text = "Photos (${allPhotos.size})"
                 adapter.submit(buildDateGroupedRows(allPhotos), showFolder = false)
             }
             1 -> {
                 if (selectedAlbum == null) {
+                    gridLayoutManager.spanCount = albumSpanCount
                     val albums = allPhotos.distinctBy { it.folder }.map { GridRow.Photo(it) }
                     titleText.text = "Albums (${albums.size})"
                     adapter.submit(albums, showFolder = true)
                 } else {
+                    gridLayoutManager.spanCount = photoSpanCount
                     val filtered = allPhotos.filter { it.folder == selectedAlbum }
                     titleText.text = "$selectedAlbum (${filtered.size})"
                     adapter.submit(buildDateGroupedRows(filtered), showFolder = false)
                 }
             }
             2 -> {
+                gridLayoutManager.spanCount = photoSpanCount
                 val binFiles = binDir.listFiles()?.sortedByDescending { it.lastModified() }?.map {
                     MediaItem(Uri.fromFile(it), it.name, "Bin", it.lastModified(), it.absolutePath)
                 } ?: emptyList()
@@ -258,7 +269,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     class PhotoAdapter(
-        private val onSpanChange: () -> Int,
+        private val getSpan: () -> Int,
         private val onClick: (MediaItem) -> Unit
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         private var rows = listOf<GridRow>()
@@ -271,7 +282,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun isHeader(pos: Int) = rows.getOrNull(pos) is GridRow.Header
-
         override fun getItemViewType(position: Int) = if (isHeader(position)) 0 else 1
 
         class HeaderVH(val tv: TextView) : RecyclerView.ViewHolder(tv)
@@ -311,7 +321,7 @@ class MainActivity : AppCompatActivity() {
             if (holder is HeaderVH && row is GridRow.Header) {
                 holder.tv.text = row.title
             } else if (holder is PhotoVH && row is GridRow.Photo) {
-                val size = holder.box.resources.displayMetrics.widthPixels / onSpanChange()
+                val size = holder.box.resources.displayMetrics.widthPixels / getSpan()
                 holder.box.layoutParams = ViewGroup.LayoutParams(size, size)
                 Glide.with(holder.img.context)
                     .load(row.item.uri)

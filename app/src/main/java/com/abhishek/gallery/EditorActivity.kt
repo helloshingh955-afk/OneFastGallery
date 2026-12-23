@@ -28,21 +28,32 @@ import kotlin.math.min
 
 class EditorActivity : AppCompatActivity() {
     private lateinit var canvasView: ProOneCanvasView
-    private lateinit var sliderPill: LinearLayout
     private lateinit var overlayCropBtn: TextView
-    private val quickColors = intArrayOf(Color.parseColor("#FF3B30"), Color.parseColor("#111827"))
-    private var activeQuickIdx = 0
+    private lateinit var highBtn: TextView
+    private lateinit var tapeBtn: TextView
     private lateinit var dot1: View
     private lateinit var dot2: View
-    private var sourcePath: String = ""
-    private val holdHandler = Handler(Looper.getMainLooper())
+    private lateinit var dot3: View
 
+    private val prefs by lazy { getSharedPreferences("onefast_editor_prefs", MODE_PRIVATE) }
+    private val holdHandler = Handler(Looper.getMainLooper())
+    private var sourcePath: String = ""
+
+    private val quickColors = IntArray(3)
+    private var activeQuickIdx = 0
+    private var penSize = 8f
+    private var highColor = Color.parseColor("#FFEB3B")
+    private var highSize = 24f
+    private var tapeColor = Color.parseColor("#F5E6C4")
+    private var tapeSize = 42f
+
+    // Tightly packed 35-color grid
     private val colorBoxes = intArrayOf(
-        Color.parseColor("#FF3B30"), Color.parseColor("#FF6B6B"), Color.parseColor("#FF9500"), Color.parseColor("#FFC312"),
-        Color.parseColor("#FFF200"), Color.parseColor("#C4E538"), Color.parseColor("#34C759"), Color.parseColor("#009432"),
-        Color.parseColor("#00D2D3"), Color.parseColor("#0652DD"), Color.parseColor("#007AFF"), Color.parseColor("#5758BB"),
-        Color.parseColor("#AF52DE"), Color.parseColor("#ED4C67"), Color.parseColor("#FDA7DF"), Color.parseColor("#833471"),
-        Color.WHITE, Color.parseColor("#D1D5DB"), Color.parseColor("#6B7280"), Color.parseColor("#111827")
+        Color.parseColor("#7F1D1D"), Color.parseColor("#DC2626"), Color.parseColor("#EF4444"), Color.parseColor("#F87171"), Color.parseColor("#FCA5A5"), Color.parseColor("#FF3B30"), Color.parseColor("#FF6B6B"),
+        Color.parseColor("#7C2D12"), Color.parseColor("#EA580C"), Color.parseColor("#F97316"), Color.parseColor("#FB923C"), Color.parseColor("#F59E0B"), Color.parseColor("#FACC15"), Color.parseColor("#FFEB3B"),
+        Color.parseColor("#14532D"), Color.parseColor("#16A34A"), Color.parseColor("#22C55E"), Color.parseColor("#4ADE80"), Color.parseColor("#84CC16"), Color.parseColor("#10B981"), Color.parseColor("#2DD4BF"),
+        Color.parseColor("#164E63"), Color.parseColor("#0891B2"), Color.parseColor("#06B6D4"), Color.parseColor("#38BDF8"), Color.parseColor("#2563EB"), Color.parseColor("#3B82F6"), Color.parseColor("#6366F1"),
+        Color.parseColor("#4C1D95"), Color.parseColor("#7C3AED"), Color.parseColor("#A855F7"), Color.parseColor("#EC4899"), Color.WHITE, Color.parseColor("#94A3B8"), Color.parseColor("#0F172A")
     )
     private var isTextBold = true
     private var isTextFill = false
@@ -63,6 +74,8 @@ class EditorActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadPrefs()
+
         val uriStr = intent.getStringExtra("image_uri") ?: return finish()
         sourcePath = intent.getStringExtra("image_path") ?: ""
         val uri = Uri.parse(uriStr)
@@ -76,6 +89,11 @@ class EditorActivity : AppCompatActivity() {
             overlayCropBtn.background = makePillBg(if (isCropMode) "#F5B82E" else "#33FFFFFF", 24f)
             overlayCropBtn.setTextColor(if (isCropMode) Color.BLACK else Color.WHITE)
         }
+        canvasView.setPenColor(quickColors[activeQuickIdx])
+        canvasView.setPenSize(penSize)
+        canvasView.setHighConfig(highColor, highSize)
+        canvasView.setTapeConfig(tapeColor, tapeSize)
+
         root.addView(canvasView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // Top Bar: Close | Undo | Redo | Clear | Save
@@ -97,37 +115,12 @@ class EditorActivity : AppCompatActivity() {
         topBar.addView(makeTopBtn("Save", "#10B981", Color.WHITE) { saveAndMoveOldToBin() })
         root.addView(topBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
-        // Bottom Dock: Hidden thickness slider (opens ONLY on 200ms hold) + Minimal Icon Toolbar
+        // Sleek Single-Line Bottom Dock
         val bottomDock = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(12, 0, 12, 22)
         }
-
-        sliderPill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
-            background = makePillBg("#E61E293B", 40f)
-            setPadding(24, 10, 24, 10)
-        }
-        val sizeText = TextView(this).apply { text = "7"; setTextColor(Color.WHITE); textSize = 12f; setPadding(0, 0, 12, 0) }
-        sliderPill.addView(sizeText)
-        sliderPill.addView(SeekBar(this).apply {
-            max = 40; progress = 7
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = max(2, p).toFloat()
-                    sizeText.text = v.toInt().toString()
-                    canvasView.setStrokeWidth(v)
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
-            })
-        }, LinearLayout.LayoutParams(380, ViewGroup.LayoutParams.WRAP_CONTENT))
-        bottomDock.addView(sliderPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
-
-        val toolScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val toolBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -138,66 +131,96 @@ class EditorActivity : AppCompatActivity() {
             setPadding(16, 8, 16, 8)
         }
 
-        // 2 Quick Color Dots (Tap = select, 200ms Hold = 20-box Color Picker)
+        // 3 Quick Color Dots (Tap = select, 200ms Hold = Color + Size Picker)
         dot1 = makeColorDot(0)
         dot2 = makeColorDot(1)
+        dot3 = makeColorDot(2)
         toolBar.addView(dot1)
         toolBar.addView(dot2)
+        toolBar.addView(dot3)
 
-        // Icons with 200ms hold to open size slider (no separate ≡ or 🎨 icons!)
-        toolBar.addView(makeHoldToolBtn("✒", { canvasView.setMode(ProOneCanvasView.Mode.PEN); sliderPill.visibility = View.GONE }) { toggleSlider() })
-        toolBar.addView(makeHoldToolBtn("🖍", { canvasView.setMode(ProOneCanvasView.Mode.HIGHLIGHTER); sliderPill.visibility = View.GONE }) { toggleSlider() })
-        toolBar.addView(makeHoldToolBtn("▭", { canvasView.setMode(ProOneCanvasView.Mode.TAPE); sliderPill.visibility = View.GONE }) { toggleSlider() })
-        toolBar.addView(makeHoldToolBtn("⌫", { canvasView.setMode(ProOneCanvasView.Mode.ERASER); sliderPill.visibility = View.GONE }) { toggleSlider() })
-        toolBar.addView(makeHoldToolBtn("T", { sliderPill.visibility = View.GONE; showTextDialog() }) {})
-        toolBar.addView(makeHoldToolBtn("🖼", { sliderPill.visibility = View.GONE; pickImage.launch("image/*") }) {})
+        // Pen (200ms hold = Pen Color + Size)
+        toolBar.addView(makeHoldToolBtn("✒", Color.WHITE,
+            onTap = { canvasView.setMode(ProOneCanvasView.Mode.PEN) },
+            onHold = { showUnifiedPicker("Pen Color & Size", quickColors[activeQuickIdx], penSize.toInt(), 3, 28) { c, s ->
+                quickColors[activeQuickIdx] = c; penSize = s.toFloat()
+                savePrefs(); refreshDots()
+                canvasView.setPenColor(c); canvasView.setPenSize(penSize)
+            }}
+        ))
+
+        // Highlighter (icon tinted to active highColor! 200ms hold = Highlighter Color + Size)
+        highBtn = makeHoldToolBtn("🖍", highColor,
+            onTap = { canvasView.setMode(ProOneCanvasView.Mode.HIGHLIGHTER) },
+            onHold = { showUnifiedPicker("Highlighter Color & Size", highColor, highSize.toInt(), 12, 70) { c, s ->
+                highColor = c; highSize = s.toFloat()
+                savePrefs(); highBtn.setTextColor(highColor)
+                canvasView.setHighConfig(highColor, highSize)
+            }}
+        )
+        toolBar.addView(highBtn)
+
+        // Tape (icon tinted to active tapeColor! 200ms hold = Tape Color + Size)
+        tapeBtn = makeHoldToolBtn("▭", tapeColor,
+            onTap = { canvasView.setMode(ProOneCanvasView.Mode.TAPE) },
+            onHold = { showUnifiedPicker("Tape Color & Size", tapeColor, tapeSize.toInt(), 18, 90) { c, s ->
+                tapeColor = c; tapeSize = s.toFloat()
+                savePrefs(); tapeBtn.setTextColor(tapeColor)
+                canvasView.setTapeConfig(tapeColor, tapeSize)
+            }}
+        )
+        toolBar.addView(tapeBtn)
+
+        toolBar.addView(makeHoldToolBtn("⌫", Color.WHITE, { canvasView.setMode(ProOneCanvasView.Mode.ERASER) }, {}))
+        toolBar.addView(makeHoldToolBtn("T", Color.WHITE, { showTextDialog() }, {}))
+        toolBar.addView(makeHoldToolBtn("🖼", Color.WHITE, { pickImage.launch("image/*") }, {}))
 
         overlayCropBtn = TextView(this).apply {
             text = "✂"; textSize = 18f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             visibility = View.GONE
             background = makePillBg("#33FFFFFF", 24f)
-            setPadding(18, 10, 18, 10)
+            setPadding(16, 10, 16, 10)
             setOnClickListener { canvasView.toggleOverlayCropMode() }
         }
         toolBar.addView(overlayCropBtn)
 
-        toolScroll.addView(toolBar)
-        bottomDock.addView(toolScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bottomDock.addView(toolBar)
         root.addView(bottomDock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-
-        canvasView.setPenColor(quickColors[0])
         setContentView(root)
     }
 
-    private fun toggleSlider() {
-        sliderPill.visibility = if (sliderPill.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    private fun loadPrefs() {
+        quickColors[0] = prefs.getInt("pen_c0", Color.parseColor("#FF3B30"))
+        quickColors[1] = prefs.getInt("pen_c1", Color.parseColor("#111827"))
+        quickColors[2] = prefs.getInt("pen_c2", Color.parseColor("#2563EB"))
+        activeQuickIdx = prefs.getInt("pen_idx", 0).coerceIn(0, 2)
+        penSize = prefs.getFloat("pen_size", 8f)
+        highColor = prefs.getInt("high_color", Color.parseColor("#FFEB3B"))
+        highSize = prefs.getFloat("high_size", 24f)
+        tapeColor = prefs.getInt("tape_color", Color.parseColor("#F5E6C4"))
+        tapeSize = prefs.getFloat("tape_size", 42f)
     }
 
-    private fun makeHoldToolBtn(icon: String, onTap: () -> Unit, onHold200ms: () -> Unit): TextView {
+    private fun savePrefs() {
+        prefs.edit()
+            .putInt("pen_c0", quickColors[0]).putInt("pen_c1", quickColors[1]).putInt("pen_c2", quickColors[2])
+            .putInt("pen_idx", activeQuickIdx).putFloat("pen_size", penSize)
+            .putInt("high_color", highColor).putFloat("high_size", highSize)
+            .putInt("tape_color", tapeColor).putFloat("tape_size", tapeSize)
+            .apply()
+    }
+
+    private fun makeHoldToolBtn(icon: String, tint: Int, onTap: () -> Unit, onHold: () -> Unit): TextView {
         return TextView(this).apply {
-            text = icon; textSize = 19f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            setPadding(20, 10, 20, 10)
-            var holdTriggered = false
-            val holdRunnable = Runnable {
-                holdTriggered = true
-                onHold200ms()
-            }
+            text = icon; textSize = 18f; setTextColor(tint); gravity = Gravity.CENTER
+            setPadding(16, 10, 16, 10)
+            var held = false
+            val r = Runnable { held = true; onHold() }
             setOnTouchListener { _, ev ->
                 when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        holdTriggered = false
-                        holdHandler.postDelayed(holdRunnable, 200L)
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        holdHandler.removeCallbacks(holdRunnable)
-                        if (!holdTriggered) onTap()
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        holdHandler.removeCallbacks(holdRunnable)
-                        true
-                    }
+                    MotionEvent.ACTION_DOWN -> { held = false; holdHandler.postDelayed(r, 200L); true }
+                    MotionEvent.ACTION_UP -> { holdHandler.removeCallbacks(r); if (!held) onTap(); true }
+                    MotionEvent.ACTION_CANCEL -> { holdHandler.removeCallbacks(r); true }
                     else -> false
                 }
             }
@@ -205,35 +228,26 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun makeColorDot(idx: Int): View = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(52, 52).apply { setMargins(8, 6, 10, 6) }
+        layoutParams = LinearLayout.LayoutParams(48, 48).apply { setMargins(6, 6, 8, 6) }
         background = dotBg(quickColors[idx], idx == activeQuickIdx)
-        var holdTriggered = false
-        val holdRunnable = Runnable {
-            holdTriggered = true
-            activeQuickIdx = idx
-            refreshDots()
-            showColorBoxPicker()
+        var held = false
+        val r = Runnable {
+            held = true; activeQuickIdx = idx; refreshDots(); savePrefs()
+            showUnifiedPicker("Pen ${idx + 1} Color & Size", quickColors[idx], penSize.toInt(), 3, 28) { c, s ->
+                quickColors[idx] = c; penSize = s.toFloat()
+                savePrefs(); refreshDots()
+                canvasView.setPenColor(c); canvasView.setPenSize(penSize)
+            }
         }
         setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    holdTriggered = false
-                    holdHandler.postDelayed(holdRunnable, 200L)
-                    true
-                }
+                MotionEvent.ACTION_DOWN -> { held = false; holdHandler.postDelayed(r, 200L); true }
                 MotionEvent.ACTION_UP -> {
-                    holdHandler.removeCallbacks(holdRunnable)
-                    if (!holdTriggered) {
-                        activeQuickIdx = idx
-                        refreshDots()
-                        canvasView.setPenColor(quickColors[idx])
-                    }
+                    holdHandler.removeCallbacks(r)
+                    if (!held) { activeQuickIdx = idx; refreshDots(); savePrefs(); canvasView.setPenColor(quickColors[idx]) }
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    holdHandler.removeCallbacks(holdRunnable)
-                    true
-                }
+                MotionEvent.ACTION_CANCEL -> { holdHandler.removeCallbacks(r); true }
                 else -> false
             }
         }
@@ -247,24 +261,47 @@ class EditorActivity : AppCompatActivity() {
     private fun refreshDots() {
         dot1.background = dotBg(quickColors[0], activeQuickIdx == 0)
         dot2.background = dotBg(quickColors[1], activeQuickIdx == 1)
+        dot3.background = dotBg(quickColors[2], activeQuickIdx == 2)
     }
 
-    private fun showColorBoxPicker() {
-        val grid = GridLayout(this).apply { columnCount = 5; setPadding(24, 24, 24, 24) }
-        val dialog = AlertDialog.Builder(this).setTitle("Pick Color").setView(grid).create()
+    private fun showUnifiedPicker(title: String, initialColor: Int, initialSize: Int, minSize: Int, maxSize: Int, onApply: (Int, Int) -> Unit) {
+        var chosenColor = initialColor
+        var chosenSize = initialSize
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 12, 20, 16) }
+
+        val grid = GridLayout(this).apply { columnCount = 7 }
         colorBoxes.forEach { col ->
             grid.addView(View(this).apply {
-                layoutParams = GridLayout.LayoutParams().apply { width = 96; height = 96; setMargins(12, 12, 12, 12) }
-                background = GradientDrawable().apply { setColor(col); cornerRadius = 18f; setStroke(2, Color.parseColor("#44FFFFFF")) }
+                layoutParams = GridLayout.LayoutParams().apply { width = 90; height = 90; setMargins(2, 2, 2, 2) } // Tightly packed!
+                setBackgroundColor(col)
                 setOnClickListener {
-                    quickColors[activeQuickIdx] = col
-                    refreshDots()
-                    canvasView.setPenColor(col)
-                    dialog.dismiss()
+                    chosenColor = col
+                    onApply(chosenColor, chosenSize)
                 }
             })
         }
-        dialog.show()
+        wrap.addView(grid)
+
+        val sizeLabel = TextView(this).apply {
+            text = "Size: $chosenSize"; setTextColor(Color.WHITE); setPadding(8, 20, 8, 4)
+        }
+        val seek = SeekBar(this).apply {
+            max = maxSize - minSize
+            progress = (chosenSize - minSize).coerceIn(0, maxSize - minSize)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    chosenSize = minSize + p
+                    sizeLabel.text = "Size: $chosenSize"
+                    onApply(chosenColor, chosenSize)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        wrap.addView(sizeLabel)
+        wrap.addView(seek)
+
+        AlertDialog.Builder(this).setTitle(title).setView(wrap).setPositiveButton("Done", null).show()
     }
 
     private fun makePillBg(hex: String, r: Float) = GradientDrawable().apply {
@@ -316,18 +353,15 @@ class ProOneCanvasView(
     private var mode = Mode.PEN
     private var overlayCropMode = false
 
-    // Always-on Pinch Zoom & Pan (available in ALL modes!)
     private var viewScale = 1f; private var panX = 0f; private var panY = 0f
     private var isMultiTouch = false; private var lastFocusX = 0f; private var lastFocusY = 0f
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            viewScale = (viewScale * detector.scaleFactor).coerceIn(1f, 8f)
-            invalidate(); return true
+            viewScale = (viewScale * detector.scaleFactor).coerceIn(1f, 8f); invalidate(); return true
         }
     })
 
-    // Offscreen crisp layers
     private val inkLayer = Bitmap.createBitmap(baseBitmap.width, baseBitmap.height, Bitmap.Config.ARGB_8888)
     private val inkCanvas = Canvas(inkLayer)
     private val highLayer = Bitmap.createBitmap(baseBitmap.width, baseBitmap.height, Bitmap.Config.ARGB_8888)
@@ -335,11 +369,17 @@ class ProOneCanvasView(
     private val tapeLayer = Bitmap.createBitmap(baseBitmap.width, baseBitmap.height, Bitmap.Config.ARGB_8888)
     private val tapeCanvas = Canvas(tapeLayer)
 
+    private var penColor = Color.parseColor("#FF3B30")
+    private var penSize = 8f
+    private var highColor = Color.parseColor("#FFEB3B")
+    private var highSize = 24f
+    private var tapeColor = Color.parseColor("#F5E6C4")
+    private var tapeSize = 42f
+
     private var activePath: Path? = null
-    private var activeColor = Color.parseColor("#FF3B30")
-    private var baseWidth = 7f
     private var smoothX = 0f; private var smoothY = 0f
     private var lastX = 0f; private var lastY = 0f
+    private var lastNibW = 4f
 
     private val bitmapFilterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val highCompositePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 110 }
@@ -356,7 +396,7 @@ class ProOneCanvasView(
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     }
     private val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#F5E6C4"); style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT; strokeJoin = Paint.Join.BEVEL
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT; strokeJoin = Paint.Join.BEVEL
     }
 
     data class OverlayItem(
@@ -378,8 +418,10 @@ class ProOneCanvasView(
         if (m != Mode.OVERLAY) { selectedOverlay = null; overlayCropMode = false; onOverlayState(false, false) }
         invalidate()
     }
-    fun setPenColor(c: Int) { activeColor = c }
-    fun setStrokeWidth(w: Float) { baseWidth = w }
+    fun setPenColor(c: Int) { penColor = c }
+    fun setPenSize(s: Float) { penSize = s }
+    fun setHighConfig(c: Int, s: Float) { highColor = c; highSize = s }
+    fun setTapeConfig(c: Int, s: Float) { tapeColor = c; tapeSize = s }
     fun toggleOverlayCropMode() {
         val sel = selectedOverlay ?: return
         if (sel.bmp == null) return
@@ -395,7 +437,6 @@ class ProOneCanvasView(
         overlays.clear(); selectedOverlay = null; overlayCropMode = false
         onOverlayState(false, false); invalidate()
     }
-
     fun undo() {
         if (overlays.isNotEmpty()) { overlays.removeAt(overlays.lastIndex); selectedOverlay = null; onOverlayState(false, false); invalidate() }
     }
@@ -459,12 +500,10 @@ class ProOneCanvasView(
         canvas.drawBitmap(inkLayer, 0f, 0f, bitmapFilterPaint)
         canvas.drawBitmap(tapeLayer, 0f, 0f, bitmapFilterPaint)
 
-        // Live smooth preview path while drawing (zero jagged lines!)
         activePath?.let { p ->
             when (mode) {
-                Mode.PEN -> { inkPaint.color = activeColor; inkPaint.strokeWidth = baseWidth; canvas.drawPath(p, inkPaint) }
-                Mode.HIGHLIGHTER -> { highPaint.color = activeColor; highPaint.alpha = 110; highPaint.strokeWidth = baseWidth * 2.8f; canvas.drawPath(p, highPaint) }
-                Mode.TAPE -> { tapePaint.strokeWidth = max(36f, baseWidth * 3.8f); canvas.drawPath(p, tapePaint) }
+                Mode.HIGHLIGHTER -> { highPaint.color = highColor; highPaint.alpha = 110; highPaint.strokeWidth = highSize; canvas.drawPath(p, highPaint) }
+                Mode.TAPE -> { tapePaint.color = tapeColor; tapePaint.strokeWidth = tapeSize; canvas.drawPath(p, tapePaint) }
                 else -> {}
             }
         }
@@ -494,11 +533,9 @@ class ProOneCanvasView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Always allow 2-finger pinch zoom & pan in ANY mode
         scaleDetector.onTouchEvent(event)
         if (event.pointerCount >= 2) {
-            isMultiTouch = true
-            activePath = null
+            isMultiTouch = true; activePath = null
             val fx = (event.getX(0) + event.getX(1)) / 2f; val fy = (event.getY(0) + event.getY(1)) / 2f
             if (event.actionMasked == MotionEvent.ACTION_MOVE) { panX += fx - lastFocusX; panY += fy - lastFocusY; invalidate() }
             lastFocusX = fx; lastFocusY = fy; return true
@@ -588,7 +625,7 @@ class ProOneCanvasView(
                 MotionEvent.ACTION_DOWN -> { lastX = x; lastY = y; activePath = Path() }
                 MotionEvent.ACTION_MOVE -> activePath?.apply { reset(); moveTo(lastX, lastY); lineTo(x, y) }
                 MotionEvent.ACTION_UP -> {
-                    activePath?.let { tapePaint.strokeWidth = max(36f, baseWidth * 3.8f); tapeCanvas.drawPath(it, tapePaint) }
+                    activePath?.let { tapePaint.color = tapeColor; tapePaint.strokeWidth = tapeSize; tapeCanvas.drawPath(it, tapePaint) }
                     activePath = null
                 }
             }
@@ -599,7 +636,7 @@ class ProOneCanvasView(
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { lastX = x; lastY = y }
                 MotionEvent.ACTION_MOVE -> {
-                    erasePaint.strokeWidth = baseWidth * 3.5f
+                    erasePaint.strokeWidth = max(24f, penSize * 3.5f)
                     inkCanvas.drawLine(lastX, lastY, x, y, erasePaint)
                     highCanvas.drawLine(lastX, lastY, x, y, erasePaint)
                     tapeCanvas.drawLine(lastX, lastY, x, y, erasePaint)
@@ -609,35 +646,48 @@ class ProOneCanvasView(
             invalidate(); return true
         }
 
-        // Apple Pencil–style Stabilized Smooth Bezier Path (Consistent resistance & zero hand-tremor!)
+        if (mode == Mode.HIGHLIGHTER) {
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> { smoothX = x; smoothY = y; activePath = Path().apply { moveTo(x, y) } }
+                MotionEvent.ACTION_MOVE -> {
+                    val nx = smoothX + (x - smoothX) * 0.42f
+                    val ny = smoothY + (y - smoothY) * 0.42f
+                    activePath?.quadTo(smoothX, smoothY, (smoothX + nx) / 2f, (smoothY + ny) / 2f)
+                    smoothX = nx; smoothY = ny
+                }
+                MotionEvent.ACTION_UP -> {
+                    activePath?.let {
+                        it.lineTo(smoothX, smoothY)
+                        highPaint.color = highColor; highPaint.alpha = 255; highPaint.strokeWidth = highSize
+                        highCanvas.drawPath(it, highPaint)
+                    }
+                    activePath = null
+                }
+            }
+            invalidate(); return true
+        }
+
+        // COPPERPLATE POINTED-PEN CALLIGRAPHY (Thick Downstrokes + Hairline Thin Upstrokes!)
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 smoothX = x; smoothY = y
-                activePath = Path().apply { moveTo(x, y) }
+                lastNibW = penSize * 0.4f
+                inkPaint.color = penColor
             }
             MotionEvent.ACTION_MOVE -> {
-                // Moving-average stabilizer (filters slight hand shake!)
-                val alpha = 0.42f
-                val nx = smoothX + (x - smoothX) * alpha
-                val ny = smoothY + (y - smoothY) * alpha
-                activePath?.quadTo(smoothX, smoothY, (smoothX + nx) / 2f, (smoothY + ny) / 2f)
-                smoothX = nx; smoothY = ny
-            }
-            MotionEvent.ACTION_UP -> {
-                activePath?.let { p ->
-                    p.lineTo(smoothX, smoothY)
-                    if (mode == Mode.PEN) {
-                        inkPaint.color = activeColor
-                        inkPaint.strokeWidth = baseWidth
-                        inkCanvas.drawPath(p, inkPaint)
-                    } else if (mode == Mode.HIGHLIGHTER) {
-                        highPaint.color = activeColor
-                        highPaint.alpha = 255
-                        highPaint.strokeWidth = baseWidth * 2.8f
-                        highCanvas.drawPath(p, highPaint)
-                    }
-                }
-                activePath = null
+                val nx = smoothX + (x - smoothX) * 0.48f
+                val ny = smoothY + (y - smoothY) * 0.48f
+                val dy = ny - smoothY
+                val dist = max(0.5f, hypot(nx - smoothX, ny - smoothY))
+                // Downstroke ratio (0 = pure upstroke, 1 = pure downstroke)
+                val downFactor = ((dy / dist) + 1f) * 0.5f
+                val minW = max(1.6f, penSize * 0.24f) // Hairline upstroke
+                val maxW = penSize * 1.65f            // Bold shaded downstroke
+                val targetW = minW + (maxW - minW) * (downFactor * downFactor)
+                val w = lastNibW + (targetW - lastNibW) * 0.35f
+                inkPaint.strokeWidth = w
+                inkCanvas.drawLine(smoothX, smoothY, nx, ny, inkPaint)
+                smoothX = nx; smoothY = ny; lastNibW = w
             }
         }
         invalidate(); return true
