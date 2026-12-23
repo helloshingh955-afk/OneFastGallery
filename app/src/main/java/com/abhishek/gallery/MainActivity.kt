@@ -12,6 +12,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.Gravity
+import android.view.ScaleGestureDetector
+import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
@@ -23,14 +25,23 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import kotlinx.coroutines.*
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.*
 
 data class MediaItem(val uri: Uri, val name: String, val folder: String, val dateTaken: Long, val path: String)
+sealed class GridRow {
+    data class Header(val title: String) : GridRow()
+    data class Photo(val item: MediaItem) : GridRow()
+}
 
 class MainActivity : AppCompatActivity() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private lateinit var recycler: RecyclerView
     private lateinit var titleText: TextView
     private lateinit var adapter: PhotoAdapter
+    private lateinit var gridLayoutManager: GridLayoutManager
+    private lateinit var scaleDetector: ScaleGestureDetector
+    private var spanCount = 4
     private var allPhotos = listOf<MediaItem>()
     private var currentTab = 0 // 0=Photos, 1=Albums, 2=Bin
     private var selectedAlbum: String? = null
@@ -52,20 +63,51 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(titleText)
 
+        gridLayoutManager = GridLayoutManager(this, spanCount)
+        adapter = PhotoAdapter(
+            onSpanChange = { spanCount },
+            onClick = { item ->
+                if (currentTab == 1 && selectedAlbum == null) {
+                    selectedAlbum = item.folder
+                    refreshView()
+                } else {
+                    startActivity(Intent(this, EditorActivity::class.java).apply {
+                        putExtra("image_uri", item.uri.toString())
+                        putExtra("image_path", item.path)
+                    })
+                }
+            }
+        )
+        gridLayoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int {
+                return if (adapter.isHeader(position)) spanCount else 1
+            }
+        }
+
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (detector.scaleFactor > 1.15f && spanCount > 2) {
+                    spanCount--
+                    gridLayoutManager.spanCount = spanCount
+                    adapter.notifyDataSetChanged()
+                    return true
+                } else if (detector.scaleFactor < 0.85f && spanCount < 6) {
+                    spanCount++
+                    gridLayoutManager.spanCount = spanCount
+                    adapter.notifyDataSetChanged()
+                    return true
+                }
+                return false
+            }
+        })
+
         recycler = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(this@MainActivity, 4)
+            layoutManager = gridLayoutManager
             setHasFixedSize(true)
             setItemViewCacheSize(48)
-        }
-        adapter = PhotoAdapter { item ->
-            if (currentTab == 1 && selectedAlbum == null) {
-                selectedAlbum = item.folder
-                refreshView()
-            } else {
-                startActivity(Intent(this, EditorActivity::class.java).apply {
-                    putExtra("image_uri", item.uri.toString())
-                    putExtra("image_path", item.path)
-                })
+            setOnTouchListener { _, event ->
+                if (event.pointerCount >= 2) scaleDetector.onTouchEvent(event)
+                false
             }
         }
         recycler.adapter = adapter
@@ -148,21 +190,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildDateGroupedRows(items: List<MediaItem>): List<GridRow> {
+        val rows = mutableListOf<GridRow>()
+        val fmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+        val today = fmt.format(Date())
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val yesterday = fmt.format(cal.time)
+        var lastHeader = ""
+        items.forEach { item ->
+            val rawDate = fmt.format(Date(item.dateTaken))
+            val header = when (rawDate) {
+                today -> "Today"
+                yesterday -> "Yesterday"
+                else -> rawDate
+            }
+            if (header != lastHeader) {
+                rows.add(GridRow.Header(header))
+                lastHeader = header
+            }
+            rows.add(GridRow.Photo(item))
+        }
+        return rows
+    }
+
     private fun refreshView() {
         when (currentTab) {
             0 -> {
                 titleText.text = "Photos (${allPhotos.size})"
-                adapter.submit(allPhotos, showFolder = false)
+                adapter.submit(buildDateGroupedRows(allPhotos), showFolder = false)
             }
             1 -> {
                 if (selectedAlbum == null) {
-                    val albums = allPhotos.distinctBy { it.folder }
+                    val albums = allPhotos.distinctBy { it.folder }.map { GridRow.Photo(it) }
                     titleText.text = "Albums (${albums.size})"
                     adapter.submit(albums, showFolder = true)
                 } else {
                     val filtered = allPhotos.filter { it.folder == selectedAlbum }
                     titleText.text = "$selectedAlbum (${filtered.size})"
-                    adapter.submit(filtered, showFolder = false)
+                    adapter.submit(buildDateGroupedRows(filtered), showFolder = false)
                 }
             }
             2 -> {
@@ -170,7 +235,7 @@ class MainActivity : AppCompatActivity() {
                     MediaItem(Uri.fromFile(it), it.name, "Bin", it.lastModified(), it.absolutePath)
                 } ?: emptyList()
                 titleText.text = "Bin (${binFiles.size})"
-                adapter.submit(binFiles, showFolder = false)
+                adapter.submit(buildDateGroupedRows(binFiles), showFolder = false)
             }
         }
     }
@@ -192,48 +257,73 @@ class MainActivity : AppCompatActivity() {
         scope.cancel()
     }
 
-    class PhotoAdapter(private val onClick: (MediaItem) -> Unit) : RecyclerView.Adapter<PhotoAdapter.VH>() {
-        private var items = listOf<MediaItem>()
+    class PhotoAdapter(
+        private val onSpanChange: () -> Int,
+        private val onClick: (MediaItem) -> Unit
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        private var rows = listOf<GridRow>()
         private var showFolder = false
-        fun submit(newItems: List<MediaItem>, showFolder: Boolean) {
-            items = newItems
+
+        fun submit(newRows: List<GridRow>, showFolder: Boolean) {
+            rows = newRows
             this.showFolder = showFolder
             notifyDataSetChanged()
         }
-        class VH(val box: FrameLayout, val img: ImageView, val label: TextView) : RecyclerView.ViewHolder(box)
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val size = parent.resources.displayMetrics.widthPixels / 4
-            val box = FrameLayout(parent.context).apply {
-                layoutParams = ViewGroup.LayoutParams(size, size)
-                setPadding(2, 2, 2, 2)
+
+        fun isHeader(pos: Int) = rows.getOrNull(pos) is GridRow.Header
+
+        override fun getItemViewType(position: Int) = if (isHeader(position)) 0 else 1
+
+        class HeaderVH(val tv: TextView) : RecyclerView.ViewHolder(tv)
+        class PhotoVH(val box: FrameLayout, val img: ImageView, val label: TextView) : RecyclerView.ViewHolder(box)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            return if (viewType == 0) {
+                val tv = TextView(parent.context).apply {
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    setTextColor(Color.parseColor("#CBD5E1"))
+                    textSize = 14f
+                    setPadding(24, 28, 24, 10)
+                }
+                HeaderVH(tv)
+            } else {
+                val box = FrameLayout(parent.context).apply { setPadding(2, 2, 2, 2) }
+                val iv = ImageView(parent.context).apply {
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                }
+                val tv = TextView(parent.context).apply {
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+                    setBackgroundColor(Color.parseColor("#99000000"))
+                    setTextColor(Color.WHITE)
+                    textSize = 11f
+                    setPadding(6, 4, 6, 4)
+                    maxLines = 1
+                }
+                box.addView(iv)
+                box.addView(tv)
+                PhotoVH(box, iv, tv)
             }
-            val iv = ImageView(parent.context).apply {
-                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-            }
-            val tv = TextView(parent.context).apply {
-                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-                setBackgroundColor(Color.parseColor("#99000000"))
-                setTextColor(Color.WHITE)
-                textSize = 11f
-                setPadding(6, 4, 6, 4)
-                maxLines = 1
-            }
-            box.addView(iv)
-            box.addView(tv)
-            return VH(box, iv, tv)
         }
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val item = items[position]
-            Glide.with(holder.img.context)
-                .load(item.uri)
-                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                .thumbnail(0.15f)
-                .into(holder.img)
-            holder.label.text = item.folder
-            holder.label.visibility = if (showFolder) android.view.View.VISIBLE else android.view.View.GONE
-            holder.box.setOnClickListener { onClick(item) }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val row = rows[position]
+            if (holder is HeaderVH && row is GridRow.Header) {
+                holder.tv.text = row.title
+            } else if (holder is PhotoVH && row is GridRow.Photo) {
+                val size = holder.box.resources.displayMetrics.widthPixels / onSpanChange()
+                holder.box.layoutParams = ViewGroup.LayoutParams(size, size)
+                Glide.with(holder.img.context)
+                    .load(row.item.uri)
+                    .diskCacheStrategy(DiskCacheStrategy.ALL)
+                    .thumbnail(0.15f)
+                    .into(holder.img)
+                holder.label.text = row.item.folder
+                holder.label.visibility = if (showFolder) View.VISIBLE else View.GONE
+                holder.box.setOnClickListener { onClick(row.item) }
+            }
         }
-        override fun getItemCount() = items.size
+
+        override fun getItemCount() = rows.size
     }
 }
