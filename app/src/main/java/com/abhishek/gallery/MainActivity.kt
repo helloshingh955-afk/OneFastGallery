@@ -145,10 +145,10 @@ class MainActivity : AppCompatActivity() {
                     val child = findChildViewUnder(event.x, event.y)
                     if (child != null) {
                         val pos = getChildAdapterPosition(child)
-                        val row = adapter.getRow(pos)
+                        val row = this@MainActivity.adapter.getRow(pos)
                         if (row is GridRow.Photo && !selectedPaths.contains(row.item.path)) {
                             selectedPaths.add(row.item.path)
-                            adapter.notifyItemChanged(pos)
+                            this@MainActivity.adapter.notifyItemChanged(pos)
                             titleText.text = "${selectedPaths.size} Selected"
                         }
                     }
