@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private var sortMode = 0   // 0=Latest Added, 1=Date Taken, 2=Oldest First
     private var selectedAlbum: String? = null
     private val binDir by lazy { File(Environment.getExternalStorageDirectory(), "OneFastGallery/.Bin").apply { mkdirs() } }
+    val starDir by lazy { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Starred").apply { mkdirs() } }
     private val prefs by lazy { getSharedPreferences("onefast_prefs", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
