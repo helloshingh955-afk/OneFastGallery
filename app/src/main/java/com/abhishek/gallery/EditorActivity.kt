@@ -1,13 +1,14 @@
 package com.abhishek.gallery
 
 import android.app.AlertDialog
-import android.content.ContentUris
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
-import android.provider.MediaStore
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -24,15 +25,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 class EditorActivity : AppCompatActivity() {
-    private lateinit var canvasView: OnePlusCanvasView
-    private lateinit var modePanelContainer: FrameLayout
-    private lateinit var penPopupPill: LinearLayout
-    private lateinit var mainSaveBtn: TextView
-    private lateinit var cancelBtn: TextView
+    private lateinit var canvasView: ProOneCanvasView
+    private lateinit var sliderPill: LinearLayout
+    private lateinit var overlayCropBtn: TextView
+    private lateinit var colorDot: View
     private var sourcePath: String = ""
-    private var activeTab = Tab.MAIN
-
-    enum class Tab { MAIN, MARKUP, TEXT, STICKERS }
 
     private val palette = intArrayOf(
         Color.parseColor("#FF3B30"), Color.parseColor("#FF9500"), Color.parseColor("#FFCC00"),
@@ -44,9 +41,7 @@ class EditorActivity : AppCompatActivity() {
     private var isTextFill = false
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let {
-            decodeFastScaled(it, 1400)?.let { bmp -> canvasView.addOverlayBitmap(bmp) }
-        }
+        uri?.let { decodeFastScaled(it, 1400)?.let { bmp -> canvasView.addOverlayBitmap(bmp) } }
     }
 
     private fun decodeFastScaled(uri: Uri, maxDim: Int): Bitmap? {
@@ -66,230 +61,137 @@ class EditorActivity : AppCompatActivity() {
 
         val bitmap = decodeFastScaled(uri, 2048)?.copy(Bitmap.Config.ARGB_8888, true) ?: return finish()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#090D16")) }
+
+        canvasView = ProOneCanvasView(this, bitmap) { hasImageOverlay, isCropMode ->
+            overlayCropBtn.visibility = if (hasImageOverlay) View.VISIBLE else View.GONE
+            overlayCropBtn.text = if (isCropMode) "Crop: ON" else "Crop Img"
+            overlayCropBtn.background = makePillBg(if (isCropMode) "#F5B82E" else "#CC1E293B", 32f)
+            overlayCropBtn.setTextColor(if (isCropMode) Color.BLACK else Color.WHITE)
         }
+        root.addView(canvasView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val canvasFrame = FrameLayout(this)
-        canvasView = OnePlusCanvasView(this, bitmap)
-        canvasFrame.addView(canvasView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        penPopupPill = buildPenPopupPill()
-        penPopupPill.visibility = View.GONE
-        canvasFrame.addView(penPopupPill, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        ).apply { bottomMargin = 20 })
-
-        root.addView(canvasFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        modePanelContainer = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            setPadding(0, 12, 0, 8)
-        }
-        root.addView(modePanelContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        val bottomRow = LinearLayout(this).apply {
+        // Top floating bar: Close | Overlay Crop Pill (auto-shows) | Undo | Redo | Save
+        val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.BLACK)
-            setPadding(36, 16, 36, 32)
+            setPadding(20, 36, 20, 12)
         }
-
-        cancelBtn = TextView(this).apply {
-            text = "Cancel"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            setOnClickListener { if (activeTab == Tab.MAIN) finish() else switchTab(Tab.MAIN) }
+        topBar.addView(makeTopBtn("✕", "#CC1E293B", Color.WHITE) { finish() })
+        overlayCropBtn = makeTopBtn("Crop Img", "#CC1E293B", Color.WHITE) { canvasView.toggleOverlayCropMode() }.apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 14 }
         }
-        bottomRow.addView(cancelBtn)
-        bottomRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        topBar.addView(overlayCropBtn)
+        topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        topBar.addView(makeTopBtn("↶", "#CC1E293B", Color.WHITE) { canvasView.undo() })
+        topBar.addView(View(this), LinearLayout.LayoutParams(10, 1))
+        topBar.addView(makeTopBtn("↷", "#CC1E293B", Color.WHITE) { canvasView.redo() })
+        topBar.addView(View(this), LinearLayout.LayoutParams(12, 1))
+        topBar.addView(makeTopBtn("Save", "#10B981", Color.WHITE) { saveAndMoveOldToBin() })
+        root.addView(topBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
-        bottomRow.addView(TextView(this).apply {
-            text = "↶"; textSize = 24f; setTextColor(Color.WHITE); setPadding(28, 0, 28, 0)
-            setOnClickListener { canvasView.undo() }
-        })
-        bottomRow.addView(TextView(this).apply {
-            text = "↷"; textSize = 24f; setTextColor(Color.parseColor("#88FFFFFF")); setPadding(28, 0, 28, 0)
-            setOnClickListener { canvasView.redo() }
-        })
-        bottomRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-
-        mainSaveBtn = TextView(this).apply {
-            text = "Save"; textSize = 14f; setTextColor(Color.BLACK); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { setColor(Color.parseColor("#F5B82E")); cornerRadius = 40f }
-            setPadding(44, 14, 44, 14)
-            setOnClickListener { if (activeTab == Tab.MAIN) saveAndMoveOldToBin() else switchTab(Tab.MAIN) }
-        }
-        bottomRow.addView(mainSaveBtn)
-        root.addView(bottomRow)
-
-        setContentView(root)
-        switchTab(Tab.MAIN)
-    }
-
-    private fun switchTab(tab: Tab) {
-        activeTab = tab
-        penPopupPill.visibility = View.GONE
-        modePanelContainer.removeAllViews()
-        if (tab == Tab.MAIN) {
-            mainSaveBtn.text = "Save"
-            mainSaveBtn.setTextColor(Color.BLACK)
-            mainSaveBtn.background = GradientDrawable().apply { setColor(Color.parseColor("#F5B82E")); cornerRadius = 40f }
-            modePanelContainer.addView(buildMainToolsBar())
-        } else {
-            mainSaveBtn.text = "Done"
-            mainSaveBtn.setTextColor(Color.parseColor("#F5B82E"))
-            mainSaveBtn.background = null
-            when (tab) {
-                Tab.MARKUP -> { canvasView.setMode(OnePlusCanvasView.Mode.PEN); modePanelContainer.addView(buildMarkupBar()) }
-                Tab.TEXT -> modePanelContainer.addView(buildTextBar())
-                Tab.STICKERS -> { canvasView.setMode(OnePlusCanvasView.Mode.OVERLAY); modePanelContainer.addView(buildStickersStrip()) }
-                else -> {}
-            }
-        }
-    }
-
-    private fun buildMainToolsBar(): View {
-        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(20, 8, 20, 8) }
-        val items = listOf(
-            Triple("✂", "Crop") { canvasView.quickCrop() },
-            Triple("✎", "Markup") { switchTab(Tab.MARKUP) },
-            Triple("T", "Text") { switchTab(Tab.TEXT); showTextDialog() },
-            Triple("▭", "Tape") { switchTab(Tab.MARKUP); canvasView.setMode(OnePlusCanvasView.Mode.TAPE) },
-            Triple("⧉", "Stickers") { switchTab(Tab.STICKERS) }
-        )
-        items.forEach { (icon, label, action) ->
-            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(26, 4, 26, 4); setOnClickListener { action() } }
-            val circle = TextView(this).apply {
-                text = icon; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(112, 112)
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#1E1E1E")) }
-            }
-            val tv = TextView(this).apply { text = label; textSize = 11f; setTextColor(Color.parseColor("#CCCCCC")); setPadding(0, 10, 0, 0) }
-            col.addView(circle); col.addView(tv); row.addView(col)
-        }
-        scroll.addView(row); return scroll
-    }
-
-    private fun buildMarkupBar(): View {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(20, 16, 20, 16) }
-        val wheel = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(82, 82).apply { rightMargin = 32 }
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(selectedColor); setStroke(8, Color.parseColor("#00D2D3")) }
-            setOnClickListener { showColorPickerDialog(this) }
-        }
-        row.addView(wheel)
-        listOf("✒" to OnePlusCanvasView.Mode.PEN, "🖍" to OnePlusCanvasView.Mode.HIGHLIGHTER, "▭" to OnePlusCanvasView.Mode.TAPE, "⌫" to OnePlusCanvasView.Mode.ERASER).forEach { (icon, m) ->
-            row.addView(TextView(this).apply {
-                text = icon; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, 96, 1f)
-                setOnClickListener {
-                    if (canvasView.currentMode() == m && m != OnePlusCanvasView.Mode.ERASER) {
-                        penPopupPill.visibility = if (penPopupPill.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                    } else {
-                        penPopupPill.visibility = View.GONE
-                        canvasView.setMode(m)
-                    }
-                }
-            })
-        }
-        return row
-    }
-
-    private fun buildPenPopupPill(): LinearLayout {
-        val box = LinearLayout(this).apply {
+        // Bottom Dock: Hidden thickness slider + SINGLE-LINE all-tools toolbar
+        val bottomDock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { setColor(Color.parseColor("#E6222222")); cornerRadius = 40f; setStroke(1, Color.parseColor("#33FFFFFF")) }
-            setPadding(28, 18, 28, 18)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(12, 0, 12, 24)
         }
-        val sizesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        floatArrayOf(5f, 9f, 15f, 24f, 34f).forEachIndexed { idx, w ->
-            sizesRow.addView(TextView(this).apply {
-                text = "∿"; textSize = 16f + idx * 3f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(24, 8, 24, 8)
-                setOnClickListener { canvasView.setStrokeWidth(w) }
-            })
+
+        sliderPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            background = makePillBg("#E61E293B", 40f)
+            setPadding(24, 10, 24, 10)
         }
-        box.addView(sizesRow)
-        box.addView(SeekBar(this).apply {
-            max = 255; progress = 255
+        val sizeText = TextView(this).apply { text = "10"; setTextColor(Color.WHITE); textSize = 12f; setPadding(0, 0, 12, 0) }
+        sliderPill.addView(sizeText)
+        sliderPill.addView(SeekBar(this).apply {
+            max = 45; progress = 10
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { canvasView.setStrokeAlpha(max(40, p)) }
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val v = max(3, p).toFloat()
+                    sizeText.text = v.toInt().toString()
+                    canvasView.setStrokeWidth(v)
+                }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
-        }, LinearLayout.LayoutParams(480, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8 })
-        return box
-    }
+        }, LinearLayout.LayoutParams(380, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bottomDock.addView(sliderPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
 
-    private fun buildTextBar(): View {
-        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 8) }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, 0, 0, 14) }
-        top.addView(makeChip("B Bold") { isTextBold = !isTextBold; canvasView.updateLastTextStyle(isTextBold, isTextFill, selectedColor) })
-        top.addView(makeChip("Fill Box") { isTextFill = !isTextFill; canvasView.updateLastTextStyle(isTextBold, isTextFill, selectedColor) })
-        top.addView(makeChip("+ Text") { showTextDialog() })
-        wrap.addView(top)
-        val colorsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val colorsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        palette.forEach { col ->
-            colorsRow.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(64, 64).apply { setMargins(14, 4, 14, 4) }
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col); setStroke(3, Color.parseColor("#66FFFFFF")) }
-                setOnClickListener { selectedColor = col; canvasView.updateLastTextStyle(isTextBold, isTextFill, selectedColor) }
-            })
-        }
-        colorsScroll.addView(colorsRow); wrap.addView(colorsScroll); return wrap
-    }
-
-    private fun buildStickersStrip(): View {
-        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(16, 10, 16, 10) }
-        row.addView(TextView(this).apply {
-            text = "+"; textSize = 28f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(120, 120).apply { rightMargin = 14 }
-            background = GradientDrawable().apply { setColor(Color.parseColor("#2A2A2A")); cornerRadius = 18f }
-            setOnClickListener { pickImage.launch("image/*") }
-        })
-        val projection = arrayOf(MediaStore.Images.Media._ID)
-        val sort = "${MediaStore.Images.Media.DATE_ADDED} DESC"
-        contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, null, null, sort)?.use { c ->
-            val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            var count = 0
-            while (c.moveToNext() && count < 12) {
-                val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(idCol))
-                row.addView(ImageView(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(120, 120).apply { rightMargin = 12 }
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    setImageURI(uri)
-                    setOnClickListener { decodeFastScaled(uri, 1400)?.let { bmp -> canvasView.addOverlayBitmap(bmp) } }
-                })
-                count++
+        val toolScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val toolBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#E60F172A"), Color.parseColor("#E61E293B"))
+            ).apply {
+                cornerRadius = 52f
+                setStroke(2, Color.parseColor("#33FFFFFF"))
             }
+            setPadding(14, 8, 14, 8)
         }
-        scroll.addView(row); return scroll
+
+        // Color Wheel Dot
+        colorDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(54, 54).apply { setMargins(8, 6, 12, 6) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(selectedColor); setStroke(4, Color.WHITE) }
+            setOnClickListener { showColorPicker() }
+        }
+        toolBar.addView(colorDot)
+
+        toolBar.addView(makeToolBtn("Pen") { canvasView.setMode(ProOneCanvasView.Mode.PEN); sliderPill.visibility = View.GONE })
+        toolBar.addView(makeToolBtn("High") { canvasView.setMode(ProOneCanvasView.Mode.HIGHLIGHTER); sliderPill.visibility = View.GONE })
+        toolBar.addView(makeToolBtn("Tape") { canvasView.setMode(ProOneCanvasView.Mode.TAPE); sliderPill.visibility = View.GONE })
+        toolBar.addView(makeToolBtn("Era") { canvasView.setMode(ProOneCanvasView.Mode.ERASER); sliderPill.visibility = View.GONE })
+        toolBar.addView(makeToolBtn("Size") { sliderPill.visibility = if (sliderPill.visibility == View.VISIBLE) View.GONE else View.VISIBLE })
+        toolBar.addView(makeToolBtn("Txt") { showTextDialog() })
+        toolBar.addView(makeToolBtn("Img") { pickImage.launch("image/*") })
+        toolBar.addView(makeToolBtn("Crop") { canvasView.quickCropBase() })
+
+        toolScroll.addView(toolBar)
+        bottomDock.addView(toolScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(bottomDock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        setContentView(root)
     }
 
-    private fun makeChip(label: String, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 13f; setTextColor(Color.WHITE)
-        background = GradientDrawable().apply { setColor(Color.parseColor("#2A2A2A")); cornerRadius = 30f }
-        setPadding(28, 12, 28, 12)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(12, 0, 12, 0) }
+    private fun makePillBg(hex: String, r: Float) = GradientDrawable().apply {
+        setColor(Color.parseColor(hex)); cornerRadius = r; setStroke(1, Color.parseColor("#33FFFFFF"))
+    }
+    private fun makeTopBtn(text: String, bg: String, fg: Int, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text; textSize = 13f; setTextColor(fg); gravity = Gravity.CENTER
+        background = makePillBg(bg, 36f); setPadding(26, 12, 26, 12)
         setOnClickListener { onClick() }
     }
+    private fun makeToolBtn(label: String, onClick: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        setPadding(18, 12, 18, 12); setOnClickListener { onClick() }
+    }
 
-    private fun showColorPickerDialog(dot: View) {
+    private fun showColorPicker() {
         val names = arrayOf("Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "White", "Black")
         AlertDialog.Builder(this).setTitle("Pick Color").setItems(names) { _, which ->
-            selectedColor = palette[which]; canvasView.setPenColor(selectedColor)
-            dot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(selectedColor); setStroke(8, Color.parseColor("#00D2D3")) }
+            selectedColor = palette[which]
+            colorDot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(selectedColor); setStroke(4, Color.WHITE) }
+            canvasView.setPenColor(selectedColor)
         }.show()
     }
 
     private fun showTextDialog() {
-        val et = EditText(this).apply { hint = "Please enter text" }
-        AlertDialog.Builder(this).setTitle("Add Text").setView(et)
-            .setPositiveButton("Done") { _, _ ->
+        val et = EditText(this).apply { hint = "Type text..." }
+        val boldCb = CheckBox(this).apply { text = "Bold"; isChecked = isTextBold }
+        val fillCb = CheckBox(this).apply { text = "Solid Background Box"; isChecked = isTextFill }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 10)
+            addView(et); addView(boldCb); addView(fillCb)
+        }
+        AlertDialog.Builder(this).setTitle("Add Text").setView(box)
+            .setPositiveButton("Add") { _, _ ->
+                isTextBold = boldCb.isChecked; isTextFill = fillCb.isChecked
                 val t = et.text.toString().trim()
                 if (t.isNotEmpty()) canvasView.addOverlayText(t, selectedColor, isTextBold, isTextFill)
             }.setNegativeButton("Cancel", null).show()
@@ -310,10 +212,14 @@ class EditorActivity : AppCompatActivity() {
     }
 }
 
-class OnePlusCanvasView(context: android.content.Context, private var baseBitmap: Bitmap) : View(context) {
+class ProOneCanvasView(
+    context: android.content.Context,
+    private var baseBitmap: Bitmap,
+    private val onOverlayState: (hasImage: Boolean, isCropMode: Boolean) -> Unit
+) : View(context) {
     enum class Mode { PEN, HIGHLIGHTER, TAPE, ERASER, OVERLAY }
     private var mode = Mode.PEN
-    fun currentMode() = mode
+    private var overlayCropMode = false
 
     private var viewScale = 1f; private var panX = 0f; private var panY = 0f
     private var isMultiTouch = false; private var lastFocusX = 0f; private var lastFocusY = 0f
@@ -324,91 +230,88 @@ class OnePlusCanvasView(context: android.content.Context, private var baseBitmap
         }
     })
 
-    // Unified Drawing Layer: PEN, HIGHLIGHTER, BORDERLESS TAPE & ERASER all in exact order (so Eraser erases Tape too!)
-    data class DrawSeg(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val width: Float)
-    data class DrawOp(val segments: MutableList<DrawSeg>, val color: Int, val alpha: Int, val isEraser: Boolean, val isTape: Boolean)
+    // Smooth single-Path strokes (Zero dot-dot!)
+    data class SmoothStroke(val path: Path, val color: Int, val alpha: Int, val width: Float, val isEraser: Boolean, val isTape: Boolean)
+    private val inkStrokes = mutableListOf<SmoothStroke>()   // Bottom annotation layer
+    private val tapeStrokes = mutableListOf<SmoothStroke>()  // TOP layer (always above ink!)
+    private val undoStack = mutableListOf<Pair<Boolean, SmoothStroke>>() // isTape -> stroke
+    private val redoStack = mutableListOf<Pair<Boolean, SmoothStroke>>()
+    private var activeStroke: SmoothStroke? = null
 
-    // Overlay with direct 4-edge cropping (srcRect) + resize/move (destRect)
     data class OverlayItem(
-        var bmp: Bitmap, var rect: RectF, var src: RectF,
+        var bmp: Bitmap?, var rect: RectF, var src: RectF,
         var text: String? = null, var textColor: Int = Color.RED, var isBold: Boolean = true, var isFill: Boolean = false
     )
-
-    private var penColor = Color.parseColor("#FF3B30")
-    private var baseWidth = 9f
-    private var penAlpha = 255
-    private val ops = mutableListOf<DrawOp>()
-    private val undoneOps = mutableListOf<DrawOp>()
-    private var activeOp: DrawOp? = null
     private val overlays = mutableListOf<OverlayItem>()
     private var selectedOverlay: OverlayItem? = null
 
-    private enum class Handle { NONE, MOVE, RESIZE, CROP_LEFT, CROP_RIGHT, CROP_TOP, CROP_BOTTOM }
+    private enum class Handle { NONE, MOVE, RESIZE, LEFT, RIGHT, TOP, BOTTOM }
     private var activeHandle = Handle.NONE
-    private var lastX = 0f; private var lastY = 0f; private var lastTime = 0L
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var penColor = Color.parseColor("#FF3B30")
+    private var baseWidth = 10f
+    private var lastX = 0f; private var lastY = 0f
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#38BDF8"); style = Paint.Style.STROKE; strokeWidth = 4f }
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
 
-    fun setMode(m: Mode) { mode = m; if (m != Mode.OVERLAY) selectedOverlay = null; invalidate() }
+    fun setMode(m: Mode) {
+        mode = m
+        if (m != Mode.OVERLAY) { selectedOverlay = null; overlayCropMode = false; onOverlayState(false, false) }
+        invalidate()
+    }
     fun setPenColor(c: Int) { penColor = c }
     fun setStrokeWidth(w: Float) { baseWidth = w }
-    fun setStrokeAlpha(a: Int) { penAlpha = a }
+
+    fun toggleOverlayCropMode() {
+        val sel = selectedOverlay ?: return
+        if (sel.bmp == null) return
+        overlayCropMode = !overlayCropMode
+        onOverlayState(true, overlayCropMode)
+        invalidate()
+    }
 
     fun undo() {
-        if (ops.isNotEmpty()) undoneOps.add(ops.removeAt(ops.lastIndex))
-        else if (overlays.isNotEmpty()) { overlays.removeAt(overlays.lastIndex); selectedOverlay = overlays.lastOrNull() }
+        if (undoStack.isNotEmpty()) {
+            val (isTape, s) = undoStack.removeAt(undoStack.lastIndex)
+            if (isTape) tapeStrokes.remove(s) else inkStrokes.remove(s)
+            redoStack.add(isTape to s)
+        } else if (overlays.isNotEmpty()) {
+            overlays.removeAt(overlays.lastIndex); selectedOverlay = null; onOverlayState(false, false)
+        }
         invalidate()
     }
     fun redo() {
-        if (undoneOps.isNotEmpty()) ops.add(undoneOps.removeAt(undoneOps.lastIndex))
-        invalidate()
+        if (redoStack.isNotEmpty()) {
+            val (isTape, s) = redoStack.removeAt(redoStack.lastIndex)
+            if (isTape) tapeStrokes.add(s) else inkStrokes.add(s)
+            undoStack.add(isTape to s)
+            invalidate()
+        }
     }
 
     fun addOverlayBitmap(bmp: Bitmap) {
         val aspect = bmp.width.toFloat() / max(1, bmp.height)
-        val w = baseBitmap.width * 0.48f; val h = w / aspect
+        val w = baseBitmap.width * 0.5f; val h = w / aspect
         val cx = baseBitmap.width / 2f; val cy = baseBitmap.height / 2f
         val item = OverlayItem(bmp, RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), RectF(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat()))
-        overlays.add(item); selectedOverlay = item; mode = Mode.OVERLAY; invalidate()
+        overlays.add(item); selectedOverlay = item; mode = Mode.OVERLAY; overlayCropMode = false
+        onOverlayState(true, false); invalidate()
     }
 
     fun addOverlayText(text: String, color: Int, bold: Boolean, fill: Boolean) {
-        val bmp = renderTextBitmap(text, color, bold, fill)
-        val aspect = bmp.width.toFloat() / max(1, bmp.height)
-        val w = baseBitmap.width * 0.55f; val h = w / aspect
+        val w = baseBitmap.width * 0.55f; val h = 160f
         val cx = baseBitmap.width / 2f; val cy = baseBitmap.height / 2f
-        val item = OverlayItem(bmp, RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), RectF(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat()), text, color, bold, fill)
-        overlays.add(item); selectedOverlay = item; mode = Mode.OVERLAY; invalidate()
+        val item = OverlayItem(null, RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), RectF(), text, color, bold, fill)
+        overlays.add(item); selectedOverlay = item; mode = Mode.OVERLAY; overlayCropMode = false
+        onOverlayState(false, false); invalidate()
     }
 
-    fun updateLastTextStyle(bold: Boolean, fill: Boolean, color: Int) {
-        val sel = selectedOverlay ?: overlays.lastOrNull { it.text != null } ?: return
-        val t = sel.text ?: return
-        sel.isBold = bold; sel.isFill = fill; sel.textColor = color
-        sel.bmp = renderTextBitmap(t, color, bold, fill)
-        sel.src.set(0f, 0f, sel.bmp.width.toFloat(), sel.bmp.height.toFloat())
-        val aspect = sel.bmp.width.toFloat() / max(1, sel.bmp.height)
-        val cx = sel.rect.centerX(); val cy = sel.rect.centerY()
-        val w = sel.rect.width(); sel.rect.set(cx - w / 2, cy - (w / aspect) / 2, cx + w / 2, cy + (w / aspect) / 2)
-        selectedOverlay = sel; invalidate()
-    }
-
-    private fun renderTextBitmap(text: String, color: Int, bold: Boolean, fill: Boolean): Bitmap {
-        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = if (fill) (if (color == Color.WHITE) Color.BLACK else Color.WHITE) else color
-            textSize = 90f; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        }
-        val tw = tp.measureText(text).toInt() + 60; val th = 148
-        val bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        if (fill) c.drawRoundRect(0f, 0f, tw.toFloat(), th.toFloat(), 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
-        c.drawText(text, 30f, 108f, tp); return bmp
-    }
-
-    fun quickCrop() {
+    fun quickCropBase() {
         val nw = (baseBitmap.width * 0.88f).toInt(); val nh = (baseBitmap.height * 0.88f).toInt()
         baseBitmap = Bitmap.createBitmap(baseBitmap, (baseBitmap.width - nw) / 2, (baseBitmap.height - nh) / 2, nw, nh)
         invalidate()
@@ -425,6 +328,40 @@ class OnePlusCanvasView(context: android.content.Context, private var baseBitmap
         return ((sx - cx - panX) / viewScale + cx - dx) / fit to ((sy - cy - panY) / viewScale + cy - dy) / fit
     }
 
+    private fun drawStroke(canvas: Canvas, s: SmoothStroke) {
+        if (s.isEraser) {
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR); paint.color = Color.TRANSPARENT
+            paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
+        } else if (s.isTape) {
+            paint.xfermode = null; paint.color = Color.parseColor("#F5E6C4"); paint.alpha = 255
+            paint.strokeCap = Paint.Cap.BUTT; paint.strokeJoin = Paint.Join.BEVEL
+        } else {
+            paint.xfermode = null; paint.color = s.color; paint.alpha = s.alpha
+            paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
+        }
+        paint.strokeWidth = s.width
+        canvas.drawPath(s.path, paint)
+    }
+
+    private fun drawWrappedText(canvas: Canvas, ov: OverlayItem) {
+        val txt = ov.text ?: return
+        val w = max(60, ov.rect.width().toInt())
+        if (ov.isFill) {
+            canvas.drawRoundRect(ov.rect, 18f, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ov.textColor })
+        }
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (ov.isFill) (if (ov.textColor == Color.WHITE) Color.BLACK else Color.WHITE) else ov.textColor
+            textSize = (ov.rect.height() * 0.42f).coerceIn(28f, 90f)
+            typeface = if (ov.isBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, tp, max(40, w - 24))
+            .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        canvas.save()
+        canvas.translate(ov.rect.left + 12f, ov.rect.top + max(0f, (ov.rect.height() - layout.height) / 2f))
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val (fit, dx, dy) = baseFit()
@@ -436,27 +373,28 @@ class OnePlusCanvasView(context: android.content.Context, private var baseBitmap
 
         canvas.drawBitmap(baseBitmap, 0f, 0f, null)
 
-        // Unified Ink + Borderless Tape layer (so Eraser erases Tape cleanly!)
+        // Combined layer: Ink first, then BORDERLESS TAPE ON TOP (both erasable!)
         val layer = canvas.saveLayer(0f, 0f, baseBitmap.width.toFloat(), baseBitmap.height.toFloat(), null)
-        ops.forEach { drawOp(canvas, it) }
-        activeOp?.let { drawOp(canvas, it) }
+        inkStrokes.forEach { drawStroke(canvas, it) }
+        tapeStrokes.forEach { drawStroke(canvas, it) }
+        activeStroke?.let { drawStroke(canvas, it) }
         canvas.restoreToCount(layer)
 
         overlays.forEach { ov ->
-            val srcInt = Rect(ov.src.left.toInt(), ov.src.top.toInt(), ov.src.right.toInt(), ov.src.bottom.toInt())
-            canvas.drawBitmap(ov.bmp, srcInt, ov.rect, null)
+            if (ov.bmp != null) {
+                val srcInt = Rect(ov.src.left.toInt(), ov.src.top.toInt(), ov.src.right.toInt(), ov.src.bottom.toInt())
+                canvas.drawBitmap(ov.bmp!!, srcInt, ov.rect, null)
+            } else drawWrappedText(canvas, ov)
+
             if (ov === selectedOverlay) {
+                boxPaint.color = if (overlayCropMode) Color.parseColor("#F5B82E") else Color.parseColor("#38BDF8")
                 canvas.drawRect(ov.rect, boxPaint)
                 val u = 1f / (fit * viewScale)
-                val r = 22f * u
-                val barLen = 36f * u
-                val barThick = 8f * u
-                // 4 Side-bar crop handles (Left, Right, Top, Bottom)
+                val r = 22f * u; val barLen = 38f * u; val barThick = 8f * u
                 canvas.drawRoundRect(ov.rect.left - barThick/2, ov.rect.centerY() - barLen/2, ov.rect.left + barThick/2, ov.rect.centerY() + barLen/2, barThick, barThick, barPaint)
                 canvas.drawRoundRect(ov.rect.right - barThick/2, ov.rect.centerY() - barLen/2, ov.rect.right + barThick/2, ov.rect.centerY() + barLen/2, barThick, barThick, barPaint)
                 canvas.drawRoundRect(ov.rect.centerX() - barLen/2, ov.rect.top - barThick/2, ov.rect.centerX() + barLen/2, ov.rect.top + barThick/2, barThick, barThick, barPaint)
                 canvas.drawRoundRect(ov.rect.centerX() - barLen/2, ov.rect.bottom - barThick/2, ov.rect.centerX() + barLen/2, ov.rect.bottom + barThick/2, barThick, barThick, barPaint)
-                // Top-left Delete (×) & Bottom-right Resize (⤢)
                 canvas.drawCircle(ov.rect.left, ov.rect.top, r, barPaint)
                 canvas.drawText("×", ov.rect.left, ov.rect.top + r * 0.35f, iconPaint.apply { textSize = r * 1.3f })
                 canvas.drawCircle(ov.rect.right, ov.rect.bottom, r, barPaint)
@@ -464,24 +402,6 @@ class OnePlusCanvasView(context: android.content.Context, private var baseBitmap
             }
         }
         canvas.restore()
-    }
-
-    private fun drawOp(canvas: Canvas, op: DrawOp) {
-        if (op.isEraser) {
-            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-            paint.color = Color.TRANSPARENT
-            paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
-        } else if (op.isTape) {
-            paint.xfermode = null
-            paint.color = Color.parseColor("#F5E6C4") // Pure borderless masking paper tape
-            paint.alpha = 255
-            paint.strokeCap = Paint.Cap.BUTT; paint.strokeJoin = Paint.Join.BEVEL
-        } else {
-            paint.xfermode = null
-            paint.color = op.color; paint.alpha = op.alpha
-            paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
-        }
-        op.segments.forEach { s -> paint.strokeWidth = s.width; canvas.drawLine(s.x1, s.y1, s.x2, s.y2, paint) }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -498,12 +418,13 @@ class OnePlusCanvasView(context: android.content.Context, private var baseBitmap
         }
 
         val (x, y) = screenToImage(event.x, event.y)
-        val tol = 55f / viewScale
+        val tol = 58f / viewScale
 
         if (event.action == MotionEvent.ACTION_DOWN) {
             selectedOverlay?.let { sel ->
                 if (hypot(x - sel.rect.left, y - sel.rect.top) < tol) {
-                    overlays.remove(sel); selectedOverlay = null; invalidate(); return true
+                    overlays.remove(sel); selectedOverlay = null; overlayCropMode = false
+                    onOverlayState(false, false); invalidate(); return true
                 }
             }
             val hit = overlays.lastOrNull {
@@ -515,12 +436,13 @@ class OnePlusCanvasView(context: android.content.Context, private var baseBitmap
             }
             if (hit != null) {
                 selectedOverlay = hit; mode = Mode.OVERLAY; lastX = x; lastY = y
+                onOverlayState(hit.bmp != null, overlayCropMode)
                 activeHandle = when {
                     hypot(x - hit.rect.right, y - hit.rect.bottom) < tol -> Handle.RESIZE
-                    abs(x - hit.rect.left) < tol && abs(y - hit.rect.centerY()) < tol -> Handle.CROP_LEFT
-                    abs(x - hit.rect.right) < tol && abs(y - hit.rect.centerY()) < tol -> Handle.CROP_RIGHT
-                    abs(y - hit.rect.top) < tol && abs(x - hit.rect.centerX()) < tol -> Handle.CROP_TOP
-                    abs(y - hit.rect.bottom) < tol && abs(x - hit.rect.centerX()) < tol -> Handle.CROP_BOTTOM
+                    abs(x - hit.rect.left) < tol && abs(y - hit.rect.centerY()) < tol -> Handle.LEFT
+                    abs(x - hit.rect.right) < tol && abs(y - hit.rect.centerY()) < tol -> Handle.RIGHT
+                    abs(y - hit.rect.top) < tol && abs(x - hit.rect.centerX()) < tol -> Handle.TOP
+                    abs(y - hit.rect.bottom) < tol && abs(x - hit.rect.centerX()) < tol -> Handle.BOTTOM
                     else -> Handle.MOVE
                 }
                 invalidate(); return true
@@ -530,78 +452,96 @@ class OnePlusCanvasView(context: android.content.Context, private var baseBitmap
         if (mode == Mode.OVERLAY && selectedOverlay != null) {
             val sel = selectedOverlay!!
             val dx = x - lastX; val dy = y - lastY
-            when (event.action) {
-                MotionEvent.ACTION_MOVE -> {
+            if (event.action == MotionEvent.ACTION_MOVE) {
+                if (sel.bmp != null && overlayCropMode) {
+                    // CROP mode on side handles
                     val sx = sel.src.width() / max(1f, sel.rect.width())
                     val sy = sel.src.height() / max(1f, sel.rect.height())
                     when (activeHandle) {
+                        Handle.LEFT -> {
+                            val nl = (sel.rect.left + dx).coerceIn(sel.rect.left - sel.src.left / sx, sel.rect.right - 60f)
+                            sel.src.left = (sel.src.left + (nl - sel.rect.left) * sx).coerceIn(0f, sel.src.right - 20f); sel.rect.left = nl
+                        }
+                        Handle.RIGHT -> {
+                            val nr = (sel.rect.right + dx).coerceIn(sel.rect.left + 60f, sel.rect.right + (sel.bmp!!.width - sel.src.right) / sx)
+                            sel.src.right = (sel.src.right + (nr - sel.rect.right) * sx).coerceIn(sel.src.left + 20f, sel.bmp!!.width.toFloat()); sel.rect.right = nr
+                        }
+                        Handle.TOP -> {
+                            val nt = (sel.rect.top + dy).coerceIn(sel.rect.top - sel.src.top / sy, sel.rect.bottom - 60f)
+                            sel.src.top = (sel.src.top + (nt - sel.rect.top) * sy).coerceIn(0f, sel.src.bottom - 20f); sel.rect.top = nt
+                        }
+                        Handle.BOTTOM -> {
+                            val nb = (sel.rect.bottom + dy).coerceIn(sel.rect.top + 60f, sel.rect.bottom + (sel.bmp!!.height - sel.src.bottom) / sy)
+                            sel.src.bottom = (sel.src.bottom + (nb - sel.rect.bottom) * sy).coerceIn(sel.src.top + 20f, sel.bmp!!.height.toFloat()); sel.rect.bottom = nb
+                        }
+                        Handle.MOVE -> sel.rect.offset(dx, dy)
+                        else -> {}
+                    }
+                } else {
+                    // FREE STRETCH / RESIZE / REFLOW TEXT mode (like video!)
+                    when (activeHandle) {
                         Handle.MOVE -> sel.rect.offset(dx, dy)
                         Handle.RESIZE -> {
-                            val nw = max(60f, x - sel.rect.left)
-                            val aspect = sel.src.width() / max(1f, sel.src.height())
-                            sel.rect.right = sel.rect.left + nw
-                            sel.rect.bottom = sel.rect.top + nw / aspect
+                            sel.rect.right = max(sel.rect.left + 80f, x)
+                            sel.rect.bottom = max(sel.rect.top + 80f, y)
                         }
-                        Handle.CROP_LEFT -> {
-                            val newL = (sel.rect.left + dx).coerceIn(sel.rect.left - sel.src.left / sx, sel.rect.right - 60f)
-                            sel.src.left = (sel.src.left + (newL - sel.rect.left) * sx).coerceIn(0f, sel.src.right - 20f)
-                            sel.rect.left = newL
-                        }
-                        Handle.CROP_RIGHT -> {
-                            val newR = (sel.rect.right + dx).coerceIn(sel.rect.left + 60f, sel.rect.right + (sel.bmp.width - sel.src.right) / sx)
-                            sel.src.right = (sel.src.right + (newR - sel.rect.right) * sx).coerceIn(sel.src.left + 20f, sel.bmp.width.toFloat())
-                            sel.rect.right = newR
-                        }
-                        Handle.CROP_TOP -> {
-                            val newT = (sel.rect.top + dy).coerceIn(sel.rect.top - sel.src.top / sy, sel.rect.bottom - 60f)
-                            sel.src.top = (sel.src.top + (newT - sel.rect.top) * sy).coerceIn(0f, sel.src.bottom - 20f)
-                            sel.rect.top = newT
-                        }
-                        Handle.CROP_BOTTOM -> {
-                            val newB = (sel.rect.bottom + dy).coerceIn(sel.rect.top + 60f, sel.rect.bottom + (sel.bmp.height - sel.src.bottom) / sy)
-                            sel.src.bottom = (sel.src.bottom + (newB - sel.rect.bottom) * sy).coerceIn(sel.src.top + 20f, sel.bmp.height.toFloat())
-                            sel.rect.bottom = newB
-                        }
+                        Handle.LEFT -> sel.rect.left = min(sel.rect.right - 80f, sel.rect.left + dx)
+                        Handle.RIGHT -> sel.rect.right = max(sel.rect.left + 80f, sel.rect.right + dx)
+                        Handle.TOP -> sel.rect.top = min(sel.rect.bottom - 80f, sel.rect.top + dy)
+                        Handle.BOTTOM -> sel.rect.bottom = max(sel.rect.top + 80f, sel.rect.bottom + dy)
                         Handle.NONE -> {}
                     }
-                    lastX = x; lastY = y; invalidate()
                 }
-                MotionEvent.ACTION_UP -> activeHandle = Handle.NONE
-            }
+                lastX = x; lastY = y; invalidate()
+            } else if (event.action == MotionEvent.ACTION_UP) activeHandle = Handle.NONE
             return true
         }
 
         if (mode == Mode.TAPE) {
             when (event.action) {
-                MotionEvent.ACTION_DOWN -> { undoneOps.clear(); lastX = x; lastY = y; activeOp = DrawOp(mutableListOf(), 0, 255, false, true) }
-                MotionEvent.ACTION_MOVE -> {
-                    activeOp?.segments?.clear()
-                    activeOp?.segments?.add(DrawSeg(lastX, lastY, x, y, max(36f, baseWidth * 3.8f)))
+                MotionEvent.ACTION_DOWN -> {
+                    redoStack.clear(); lastX = x; lastY = y
+                    activeStroke = SmoothStroke(Path(), 0, 255, max(38f, baseWidth * 3.8f), false, true)
                 }
-                MotionEvent.ACTION_UP -> { activeOp?.let { if (it.segments.isNotEmpty()) ops.add(it) }; activeOp = null }
+                MotionEvent.ACTION_MOVE -> {
+                    activeStroke?.path?.apply { reset(); moveTo(lastX, lastY); lineTo(x, y) }
+                }
+                MotionEvent.ACTION_UP -> {
+                    activeStroke?.let { tapeStrokes.add(it); undoStack.add(true to it) }; activeStroke = null
+                }
             }
             invalidate(); return true
         }
 
+        // Smooth Continuous Bezier Path (ZERO dot-dot!)
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                undoneOps.clear()
-                val a = if (mode == Mode.HIGHLIGHTER) 110 else penAlpha
-                activeOp = DrawOp(mutableListOf(), penColor, a, mode == Mode.ERASER, false)
-                lastX = x; lastY = y; lastTime = System.currentTimeMillis()
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val now = System.currentTimeMillis()
-                val speed = hypot(x - lastX, y - lastY) / max(1L, now - lastTime).toFloat()
+                redoStack.clear()
+                val p = Path().apply { moveTo(x, y) }
+                val a = if (mode == Mode.HIGHLIGHTER) 105 else 255
                 val w = when (mode) {
                     Mode.ERASER -> baseWidth * 3.5f
                     Mode.HIGHLIGHTER -> baseWidth * 2.8f
-                    else -> baseWidth * (1.25f - (speed * 0.25f).coerceIn(0f, 0.55f))
+                    else -> baseWidth
                 }
-                activeOp?.segments?.add(DrawSeg(lastX, lastY, x, y, w))
-                lastX = x; lastY = y; lastTime = now
+                activeStroke = SmoothStroke(p, penColor, a, w, mode == Mode.ERASER, false)
+                lastX = x; lastY = y
             }
-            MotionEvent.ACTION_UP -> { activeOp?.let { if (it.segments.isNotEmpty()) ops.add(it) }; activeOp = null }
+            MotionEvent.ACTION_MOVE -> {
+                activeStroke?.path?.quadTo(lastX, lastY, (lastX + x) / 2f, (lastY + y) / 2f)
+                lastX = x; lastY = y
+            }
+            MotionEvent.ACTION_UP -> {
+                activeStroke?.let {
+                    it.path.lineTo(x, y)
+                    if (it.isEraser) {
+                        tapeStrokes.add(it); undoStack.add(true to it)
+                    } else {
+                        inkStrokes.add(it); undoStack.add(false to it)
+                    }
+                }
+                activeStroke = null
+            }
         }
         invalidate(); return true
     }
@@ -610,11 +550,14 @@ class OnePlusCanvasView(context: android.content.Context, private var baseBitmap
         val out = baseBitmap.copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(out)
         val layer = c.saveLayer(0f, 0f, baseBitmap.width.toFloat(), baseBitmap.height.toFloat(), null)
-        ops.forEach { drawOp(c, it) }
+        inkStrokes.forEach { drawStroke(c, it) }
+        tapeStrokes.forEach { drawStroke(c, it) }
         c.restoreToCount(layer)
         overlays.forEach { ov ->
-            val srcInt = Rect(ov.src.left.toInt(), ov.src.top.toInt(), ov.src.right.toInt(), ov.src.bottom.toInt())
-            c.drawBitmap(ov.bmp, srcInt, ov.rect, null)
+            if (ov.bmp != null) {
+                val srcInt = Rect(ov.src.left.toInt(), ov.src.top.toInt(), ov.src.right.toInt(), ov.src.bottom.toInt())
+                c.drawBitmap(ov.bmp!!, srcInt, ov.rect, null)
+            } else drawWrappedText(c, ov)
         }
         return out
     }
