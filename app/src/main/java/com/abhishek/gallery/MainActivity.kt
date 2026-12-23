@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private var multiSelectMode = false
     private val selectedPaths = linkedSetOf<String>()
     private val binDir by lazy { File(Environment.getExternalStorageDirectory(), "OneFastGallery/.Bin").apply { mkdirs() } }
+    private val starDir by lazy { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Starred").apply { mkdirs() } }
     private val prefs by lazy { getSharedPreferences("onefast_prefs", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -158,7 +159,6 @@ class MainActivity : AppCompatActivity() {
         recycler.adapter = adapter
         root.addView(recycler, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // Multi-Select Action Bar
         multiBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#1E293B"))

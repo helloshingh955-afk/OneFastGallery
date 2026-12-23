@@ -113,9 +113,11 @@ class EditorActivity : AppCompatActivity() {
                     startActivity(Intent(this, EditorActivity::class.java).apply {
                         putExtra("image_uri", nextItem.uri.toString())
                         putExtra("image_path", nextItem.path)
+                        addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
                     })
                     overridePendingTransition(0, 0)
                     finish()
+                    overridePendingTransition(0, 0)
                 }
             }
         )
@@ -126,7 +128,6 @@ class EditorActivity : AppCompatActivity() {
 
         root.addView(canvasView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Top Bar: Close | Counter | Star | Move/Copy | Undo | Redo | Clear | Save
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -138,9 +139,7 @@ class EditorActivity : AppCompatActivity() {
         val cur = if (total > 0) (MediaSession.currentIndex + 1).coerceIn(1, total) else 1
         counterText = TextView(this).apply {
             text = if (total > 0) "$cur / $total" else ""
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            setPadding(14, 0, 10, 0)
+            textSize = 13f; setTextColor(Color.WHITE); setPadding(14, 0, 10, 0)
         }
         topBar.addView(counterText)
         topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -163,7 +162,6 @@ class EditorActivity : AppCompatActivity() {
         topBar.addView(makeTopBtn("Save", "#10B981", Color.WHITE) { saveAndMoveOldToBin() })
         root.addView(topBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
-        // Bottom Dock (NO separate Pen icon — tap any of the 3 color dots directly to draw!)
         val bottomDock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -179,7 +177,6 @@ class EditorActivity : AppCompatActivity() {
             setPadding(14, 8, 14, 8)
         }
 
-        // 1. LOCK BUTTON AT FAR LEFT
         lockBtn = TextView(this).apply {
             text = "🔒"; textSize = 22f; setTextColor(Color.parseColor("#F5B82E")); gravity = Gravity.CENTER
             setPadding(14, 10, 14, 10)
@@ -193,13 +190,11 @@ class EditorActivity : AppCompatActivity() {
         }
         toolBar.addView(lockBtn)
 
-        // 2. 3 Quick Color Dots (Tap = Pen active with that color, 200ms Hold = Color + Size Picker)
         dot1 = makeColorDot(0)
         dot2 = makeColorDot(1)
         dot3 = makeColorDot(2)
         toolBar.addView(dot1); toolBar.addView(dot2); toolBar.addView(dot3)
 
-        // 3. Highlighter (200ms hold = Color + Size)
         highBtn = makeHoldToolBtn("🖍", highColor, 200L,
             onTap = { unlockIfNeeded(); canvasView.setMode(ProOneCanvasView.Mode.HIGHLIGHTER); updateToolHighlights() },
             onHold = { showUnifiedPicker("Highlighter Color & Size", highColor, highSize.toInt(), 10, 70) { c, s ->
@@ -210,7 +205,6 @@ class EditorActivity : AppCompatActivity() {
         )
         toolBar.addView(highBtn)
 
-        // 4. Tape (300ms hold = Soft Feathered Tape Eraser!)
         tapeBtn = makeHoldToolBtn("▭", tapeColor, 300L,
             onTap = { unlockIfNeeded(); canvasView.setMode(ProOneCanvasView.Mode.TAPE); updateToolHighlights() },
             onHold = {
@@ -222,7 +216,6 @@ class EditorActivity : AppCompatActivity() {
         )
         toolBar.addView(tapeBtn)
 
-        // 5. Soft Feathered Ink/Highlighter Eraser (250ms hold = Tape color & size)
         toolBar.addView(makeHoldToolBtn("⌫", Color.WHITE, 250L,
             onTap = { unlockIfNeeded(); canvasView.setMode(ProOneCanvasView.Mode.ERASER); updateToolHighlights() },
             onHold = { showUnifiedPicker("Tape Color & Size", tapeColor, tapeSize.toInt(), 18, 90) { c, s ->
@@ -232,10 +225,8 @@ class EditorActivity : AppCompatActivity() {
             }}
         ))
 
-        // 6. Text
         toolBar.addView(makeHoldToolBtn("T", Color.WHITE, 250L, { unlockIfNeeded(); showTextDialog() }, {}))
 
-        // 7. Image Overlay (300ms hold = Soft Feathered Image Eraser!)
         imgBtn = makeHoldToolBtn("🖼", Color.WHITE, 300L,
             onTap = { unlockIfNeeded(); pickImage.launch("image/*") },
             onHold = {
@@ -247,7 +238,6 @@ class EditorActivity : AppCompatActivity() {
         )
         toolBar.addView(imgBtn)
 
-        // 8. Overlay Crop toggle right next to Image
         overlayCropBtn = TextView(this).apply {
             text = "✂"; textSize = 21f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             visibility = View.GONE
@@ -273,15 +263,11 @@ class EditorActivity : AppCompatActivity() {
         if (!orig.exists()) return
         val target = File(starDir, orig.name)
         if (target.exists()) {
-            target.delete()
-            starBtn.text = "☆"
-            starBtn.setTextColor(Color.WHITE)
+            target.delete(); starBtn.text = "☆"; starBtn.setTextColor(Color.WHITE)
             MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), null, null)
             Toast.makeText(this, "Removed from Starred", Toast.LENGTH_SHORT).show()
         } else {
-            orig.copyTo(target, overwrite = true)
-            starBtn.text = "★"
-            starBtn.setTextColor(Color.parseColor("#FACC15"))
+            orig.copyTo(target, overwrite = true); starBtn.text = "★"; starBtn.setTextColor(Color.parseColor("#FACC15"))
             MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), arrayOf("image/jpeg"), null)
             Toast.makeText(this, "Added to Starred", Toast.LENGTH_SHORT).show()
         }
@@ -319,8 +305,7 @@ class EditorActivity : AppCompatActivity() {
         val destFile = File(destDir, orig.name)
         orig.copyTo(destFile, overwrite = true)
         if (move && orig.absolutePath != destFile.absolutePath) {
-            orig.delete()
-            sourcePath = destFile.absolutePath
+            orig.delete(); sourcePath = destFile.absolutePath
             MediaScannerConnection.scanFile(this, arrayOf(orig.absolutePath), null, null)
         }
         MediaScannerConnection.scanFile(this, arrayOf(destFile.absolutePath), arrayOf("image/jpeg"), null)
@@ -328,10 +313,7 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun unlockIfNeeded() {
-        if (lockBtn.text == "🔒") {
-            lockBtn.text = "🔓"
-            lockBtn.setTextColor(Color.parseColor("#22C55E"))
-        }
+        if (lockBtn.text == "🔒") { lockBtn.text = "🔓"; lockBtn.setTextColor(Color.parseColor("#22C55E")) }
     }
 
     private fun updateToolHighlights() {
@@ -396,11 +378,8 @@ class EditorActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP -> {
                     holdHandler.removeCallbacks(r)
                     if (!held) {
-                        unlockIfNeeded()
-                        activeQuickIdx = idx; refreshDots(); savePrefs()
-                        canvasView.setPenColor(quickColors[idx])
-                        canvasView.setMode(ProOneCanvasView.Mode.PEN)
-                        updateToolHighlights()
+                        unlockIfNeeded(); activeQuickIdx = idx; refreshDots(); savePrefs()
+                        canvasView.setPenColor(quickColors[idx]); canvasView.setMode(ProOneCanvasView.Mode.PEN); updateToolHighlights()
                     }
                     true
                 }
@@ -422,8 +401,7 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun showUnifiedPicker(title: String, initialColor: Int, initialSize: Int, minSize: Int, maxSize: Int, onApply: (Int, Int) -> Unit) {
-        var chosenColor = initialColor
-        var chosenSize = initialSize
+        var chosenColor = initialColor; var chosenSize = initialSize
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 12, 20, 16) }
         val grid = GridLayout(this).apply { columnCount = 7 }
         colorBoxes.forEach { col ->
@@ -436,8 +414,7 @@ class EditorActivity : AppCompatActivity() {
         wrap.addView(grid)
         val sizeLabel = TextView(this).apply { text = "Size: $chosenSize"; setTextColor(Color.WHITE); setPadding(8, 20, 8, 4) }
         val seek = SeekBar(this).apply {
-            max = maxSize - minSize
-            progress = (chosenSize - minSize).coerceIn(0, maxSize - minSize)
+            max = maxSize - minSize; progress = (chosenSize - minSize).coerceIn(0, maxSize - minSize)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     chosenSize = minSize + p; sizeLabel.text = "Size: $chosenSize"; onApply(chosenColor, chosenSize)
@@ -516,7 +493,6 @@ class ProOneCanvasView(
         }
     })
 
-    // Unified ordered annotation layer: enables real-life Tape -> Write -> Tape stacking!
     private val workLayer = Bitmap.createBitmap(baseBitmap.width, baseBitmap.height, Bitmap.Config.ARGB_8888)
     private val workCanvas = Canvas(workLayer)
 
@@ -566,7 +542,6 @@ class ProOneCanvasView(
     private val highPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val tapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT; strokeJoin = Paint.Join.BEVEL }
 
-    // Soft Circular Feathered Brush Eraser (RadialGradient + DST_OUT Alpha Blending — ZERO hard cuts!)
     private val softErasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
     }
@@ -604,6 +579,8 @@ class ProOneCanvasView(
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#38BDF8"); style = Paint.Style.STROKE; strokeWidth = 4f }
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+    private val tickBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981"); style = Paint.Style.FILL }
+    private val tickTxtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
 
     fun setMode(m: Mode) {
         mode = m
@@ -713,8 +690,8 @@ class ProOneCanvasView(
                 canvas.drawCircle(ov.rect.right, ov.rect.bottom, r, barPaint)
                 canvas.drawText("⤢", ov.rect.right, ov.rect.bottom + r * 0.35f, iconPaint.apply { textSize = r * 1.1f })
                 // Green ✓ Bake-in button at Top-Right
-                canvas.drawCircle(ov.rect.right, ov.rect.top, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981") })
-                canvas.drawText("✓", ov.rect.right, ov.rect.top + r * 0.35f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = r * 1.2f; typeface = Typeface.DEFAULT_BOLD })
+                canvas.drawCircle(ov.rect.right, ov.rect.top, r, tickBgPaint)
+                canvas.drawText("✓", ov.rect.right, ov.rect.top + r * 0.35f, tickTxtPaint.apply { textSize = r * 1.2f })
             }
         }
         canvas.restore()
@@ -755,7 +732,6 @@ class ProOneCanvasView(
         val (x, y) = screenToImage(event.x, event.y)
         val tol = 58f / viewScale
 
-        // Soft Feathered Image Overlay Eraser
         if (mode == Mode.IMAGE_ERASER) {
             val target = selectedOverlay ?: overlays.lastOrNull { it.bmp != null && it.rect.contains(x, y) }
             if (target?.bmp != null) {
@@ -766,12 +742,16 @@ class ProOneCanvasView(
                 val by = target.src.top + (y - target.rect.top) * sy
                 if (event.action == MotionEvent.ACTION_DOWN) {
                     lastX = bx; lastY = by
-                    stampSoftEraser(Canvas(bmp), bx, by, max(24f, penSize * 2.5f) * sx)
-                    invalidate()
+                    stampSoftEraser(Canvas(bmp), bx, by, max(24f, penSize * 2.5f) * sx); invalidate()
                 } else if (event.action == MotionEvent.ACTION_MOVE) {
                     stampSoftEraserLine(Canvas(bmp), lastX, lastY, bx, by, max(24f, penSize * 2.5f) * sx)
                     lastX = bx; lastY = by; invalidate()
                 }
+            } else {
+                val r = max(20f, penSize * 2.5f)
+                if (event.action == MotionEvent.ACTION_DOWN) { pushSnapshot(); lastX = x; lastY = y; stampSoftEraser(workCanvas, x, y, r) }
+                else if (event.action == MotionEvent.ACTION_MOVE) { stampSoftEraserLine(workCanvas, lastX, lastY, x, y, r); lastX = x; lastY = y }
+                invalidate()
             }
             return true
         }
@@ -783,7 +763,6 @@ class ProOneCanvasView(
                     onOverlayState(false, false); invalidate(); return true
                 }
                 if (hypot(x - sel.rect.right, y - sel.rect.top) < tol) {
-                    // Bake overlay onto workLayer so you can draw/tape/erase over it!
                     pushSnapshot()
                     if (sel.bmp != null) {
                         val srcInt = Rect(sel.src.left.toInt(), sel.src.top.toInt(), sel.src.right.toInt(), sel.src.bottom.toInt())
@@ -858,7 +837,6 @@ class ProOneCanvasView(
             return true
         }
 
-        // Clean Smooth Matte Paper Tape (Real-life stacking!)
         if (mode == Mode.TAPE) {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { pushSnapshot(); lastX = x; lastY = y; activePath = Path() }
@@ -871,7 +849,6 @@ class ProOneCanvasView(
             invalidate(); return true
         }
 
-        // Soft Feathered Eraser (works for Ink, Highlighter, & Tape!)
         if (mode == Mode.ERASER || mode == Mode.TAPE_ERASER) {
             val r = if (mode == Mode.TAPE_ERASER) max(22f, tapeSize * 0.6f) else max(18f, penSize * 2.2f)
             when (event.action) {
