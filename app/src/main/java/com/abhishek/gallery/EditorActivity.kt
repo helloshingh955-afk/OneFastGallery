@@ -131,7 +131,7 @@ class EditorActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 36, 16, 12)
+            setPadding(16, 96, 16, 12)
         }
         topBar.addView(makeTopBtn("✕", "#CC1E293B", Color.WHITE) { finish() })
 
@@ -155,16 +155,15 @@ class EditorActivity : AppCompatActivity() {
         topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
         topBar.addView(makeTopBtn("↷", "#CC1E293B", Color.WHITE) { canvasView.redo() })
         topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
-        topBar.addView(makeTopBtn("🗑", "#CCEF4444", Color.WHITE) {
-            val opts = arrayOf("Delete Photo to Bin", "Clear All Drawings")
-            AlertDialog.Builder(this)
-                .setTitle("Delete / Clear")
-                .setItems(opts) { _, which ->
-                    if (which == 0) deletePhotoToBin()
-                    else canvasView.clearAll()
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+        // Custom Clear All Drawings button (Amber broom/erase-all vector icon)
+        topBar.addView(makeCustomIconBtn("#CCF59E0B", isDelete = false) {
+            canvasView.clearAll()
+            Toast.makeText(this, "Drawings cleared", Toast.LENGTH_SHORT).show()
+        })
+        topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
+        // Custom Delete Photo button (Red trash can vector icon)
+        topBar.addView(makeCustomIconBtn("#CCEF4444", isDelete = true) {
+            deletePhotoToBin()
         })
         topBar.addView(View(this), LinearLayout.LayoutParams(8, 1))
         topBar.addView(makeTopBtn("Save", "#10B981", Color.WHITE) { saveAndMoveOldToBin() })
@@ -442,6 +441,45 @@ class EditorActivity : AppCompatActivity() {
         this.text = text; textSize = 14f; setTextColor(fg); gravity = Gravity.CENTER
         background = makePillBg(bg, 36f); setPadding(18, 10, 18, 10)
         setOnClickListener { onClick() }
+    }
+
+    private fun makeCustomIconBtn(bg: String, isDelete: Boolean, onClick: () -> Unit): View {
+        return object : View(this) {
+            private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = 4.2f
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            override fun onDraw(c: Canvas) {
+                super.onDraw(c)
+                val cx = width / 2f
+                val cy = height / 2f
+                val s = min(width, height) * 0.24f
+                if (isDelete) {
+                    // Custom Trash Can Logo (Delete Photo)
+                    c.drawLine(cx - s * 1.15f, cy - s * 0.7f, cx + s * 1.15f, cy - s * 0.7f, p)
+                    c.drawLine(cx - s * 0.4f, cy - s * 1.1f, cx + s * 0.4f, cy - s * 1.1f, p)
+                    c.drawLine(cx - s * 0.85f, cy - s * 0.45f, cx - s * 0.65f, cy + s * 1.05f, p)
+                    c.drawLine(cx + s * 0.85f, cy - s * 0.45f, cx + s * 0.65f, cy + s * 1.05f, p)
+                    c.drawLine(cx - s * 0.65f, cy + s * 1.05f, cx + s * 0.65f, cy + s * 1.05f, p)
+                    c.drawLine(cx - s * 0.25f, cy - s * 0.25f, cx - s * 0.2f, cy + s * 0.7f, p)
+                    c.drawLine(cx + s * 0.25f, cy - s * 0.25f, cx + s * 0.2f, cy + s * 0.7f, p)
+                } else {
+                    // Custom Clear All Drawings Logo (Spark/Crossed Strokes)
+                    c.drawLine(cx - s * 0.9f, cy + s * 0.8f, cx + s * 0.4f, cy - s * 0.8f, p)
+                    c.drawLine(cx - s * 0.25f, cy + s * 0.8f, cx + s * 0.95f, cy - s * 0.2f, p)
+                    c.drawLine(cx - s * 1.0f, cy + s * 1.0f, cx + s * 1.0f, cy + s * 1.0f, p)
+                    c.drawLine(cx - s * 0.85f, cy - s * 0.85f, cx - s * 0.35f, cy - s * 0.35f, p)
+                    c.drawLine(cx - s * 0.35f, cy - s * 0.85f, cx - s * 0.85f, cy - s * 0.35f, p)
+                }
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(76, 76)
+            background = makePillBg(bg, 38f)
+            setOnClickListener { onClick() }
+        }
     }
 
     private fun showTextDialog() {
