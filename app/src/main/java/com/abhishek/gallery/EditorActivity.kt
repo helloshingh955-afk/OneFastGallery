@@ -209,7 +209,7 @@ class EditorActivity : AppCompatActivity() {
 
     private val quickColors = IntArray(3)
     private var activeQuickIdx = 0
-    private var penSize = 8f
+    private val penSizes = floatArrayOf(8f, 4f, 6f)
     private var highColor = Color.parseColor("#FFEB3B")
     private var highSize = 24f
     private var tapeColor = Color.parseColor("#F5EEDC")
@@ -281,7 +281,7 @@ class EditorActivity : AppCompatActivity() {
             }
         )
         canvasView.setPenColor(quickColors[activeQuickIdx])
-        canvasView.setPenSize(penSize)
+        canvasView.setPenSize(penSizes[activeQuickIdx])
         canvasView.setHighConfig(highColor, highSize)
         canvasView.setTapeConfig(tapeColor, tapeSize)
 
@@ -322,15 +322,11 @@ class EditorActivity : AppCompatActivity() {
             canvasView.clearAll()
             Toast.makeText(this, "Drawings cleared", Toast.LENGTH_SHORT).show()
         })
-        topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
-        // Separate Delete Photo Vector Icon
-        topBar.addView(makeTopIconBtn(UiIcon.DELETE_TRASH, "#CCEF4444", Color.WHITE) {
-            deletePhotoToBin()
-        })
+
         topBar.addView(View(this), LinearLayout.LayoutParams(8, 1))
         topBar.addView(TextView(this).apply {
-            text = "Save"; textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            background = makePillBg("#10B981", 36f); setPadding(20, 10, 20, 10)
+            text = "Save"; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = makePillBg("#10B981", 44f); setPadding(26, 14, 26, 14)
             setOnClickListener { saveAndMoveOldToBin() }
         })
         root.addView(topBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
@@ -428,13 +424,24 @@ class EditorActivity : AppCompatActivity() {
 
         bottomDock.addView(toolBar)
         root.addView(bottomDock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        // Serious Delete Photo button isolated at bottom-right with safe space
+        val delFloat = makeTopIconBtn(UiIcon.DELETE_TRASH, "#E6EF4444", Color.WHITE) {
+            deletePhotoToBin()
+        }.apply {
+            layoutParams = FrameLayout.LayoutParams(84, 84, Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, 18, 28)
+            }
+            background = makePillBg("#E6EF4444", 42f)
+        }
+        root.addView(delFloat)
         setContentView(root)
     }
 
     private fun makeTopIconBtn(icon: UiIcon, bg: String, tint: Int, onClick: () -> Unit): VectorIconView {
         return VectorIconView(this, icon, tint).apply {
-            layoutParams = LinearLayout.LayoutParams(74, 74)
-            background = makePillBg(bg, 37f)
+            layoutParams = LinearLayout.LayoutParams(92, 92)
+            background = makePillBg(bg, 46f)
             setOnClickListener { onClick() }
         }
     }
@@ -530,7 +537,9 @@ class EditorActivity : AppCompatActivity() {
         quickColors[1] = prefs.getInt("pen_c1", Color.parseColor("#111827"))
         quickColors[2] = prefs.getInt("pen_c2", Color.parseColor("#2563EB"))
         activeQuickIdx = prefs.getInt("pen_idx", 0).coerceIn(0, 2)
-        penSize = prefs.getFloat("pen_size", 8f)
+        penSizes[0] = prefs.getFloat("pen_s0", prefs.getFloat("pen_size", 8f))
+        penSizes[1] = prefs.getFloat("pen_s1", prefs.getFloat("pen_size", 4f))
+        penSizes[2] = prefs.getFloat("pen_s2", prefs.getFloat("pen_size", 6f))
         highColor = prefs.getInt("high_color", Color.parseColor("#FFEB3B"))
         highSize = prefs.getFloat("high_size", 24f)
         tapeColor = prefs.getInt("tape_color", Color.parseColor("#F5EEDC"))
@@ -540,7 +549,7 @@ class EditorActivity : AppCompatActivity() {
     private fun savePrefs() {
         prefs.edit()
             .putInt("pen_c0", quickColors[0]).putInt("pen_c1", quickColors[1]).putInt("pen_c2", quickColors[2])
-            .putInt("pen_idx", activeQuickIdx).putFloat("pen_size", penSize)
+            .putInt("pen_idx", activeQuickIdx).putFloat("pen_s0", penSizes[0]).putFloat("pen_s1", penSizes[1]).putFloat("pen_s2", penSizes[2])
             .putInt("high_color", highColor).putFloat("high_size", highSize)
             .putInt("tape_color", tapeColor).putFloat("tape_size", tapeSize)
             .apply()
@@ -555,7 +564,7 @@ class EditorActivity : AppCompatActivity() {
             showUnifiedPicker("Pen ${idx + 1} Color & Size", quickColors[idx], penSize.toInt(), 1, 28) { c, s ->
                 quickColors[idx] = c; penSize = s.toFloat()
                 savePrefs(); refreshDots()
-                canvasView.setPenColor(c); canvasView.setPenSize(penSize)
+                canvasView.setPenColor(c); canvasView.setPenSize(penSizes[activeQuickIdx])
             }
         }
         setOnTouchListener { _, ev ->
@@ -565,7 +574,7 @@ class EditorActivity : AppCompatActivity() {
                     holdHandler.removeCallbacks(r)
                     if (!held) {
                         unlockIfNeeded(); activeQuickIdx = idx; refreshDots(); savePrefs()
-                        canvasView.setPenColor(quickColors[idx]); canvasView.setMode(ProOneCanvasView.Mode.PEN); updateToolHighlights()
+                        canvasView.setPenColor(quickColors[idx]); canvasView.setPenSize(penSizes[idx]); canvasView.setMode(ProOneCanvasView.Mode.PEN); updateToolHighlights()
                     }
                     true
                 }
@@ -732,7 +741,7 @@ class ProOneCanvasView(
 
     private fun pushSnapshot() {
         redoStack.clear()
-        if (undoStack.size >= 18) undoStack.removeFirst()
+        if (undoStack.size >= 12) undoStack.removeFirst()
         undoStack.addLast(workLayer.copy(Bitmap.Config.ARGB_8888, false))
     }
 
@@ -757,7 +766,7 @@ class ProOneCanvasView(
     }
 
     private var penColor = Color.parseColor("#FF3B30")
-    private var penSize = 8f
+    private val penSizes = floatArrayOf(8f, 4f, 6f)
     private var highColor = Color.parseColor("#FFEB3B")
     private var highSize = 24f
     private var tapeColor = Color.parseColor("#F5EEDC")

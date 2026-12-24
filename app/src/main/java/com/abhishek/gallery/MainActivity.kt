@@ -282,25 +282,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showBinItemDialog(item: MediaItem) {
+        val opts = arrayOf("View Photo", "Recover to Pictures/Recovered", "Delete Permanently")
         AlertDialog.Builder(this)
             .setTitle(item.name)
-            .setPositiveButton("Recover") { _, _ ->
-                val f = File(item.path)
-                val destDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Recovered").apply { mkdirs() }
-                val cleanName = f.name.substringAfter("_", f.name)
-                val dst = File(destDir, cleanName)
-                f.copyTo(dst, overwrite = true)
-                f.delete()
-                MediaScannerConnection.scanFile(this, arrayOf(dst.absolutePath), arrayOf("image/jpeg"), null)
-                Toast.makeText(this, "Recovered to Pictures/Recovered", Toast.LENGTH_SHORT).show()
-                refreshView()
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> {
+                        val binList = binDir.listFiles()?.sortedByDescending { it.lastModified() }?.map {
+                            MediaItem(Uri.fromFile(it), it.name, "Bin", it.lastModified(), it.lastModified(), it.absolutePath)
+                        } ?: listOf(item)
+                        MediaSession.items = binList
+                        MediaSession.currentIndex = binList.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+                        startActivity(Intent(this, EditorActivity::class.java).apply {
+                            putExtra("image_uri", item.uri.toString())
+                            putExtra("image_path", item.path)
+                        })
+                    }
+                    1 -> {
+                        val f = File(item.path)
+                        val destDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Recovered").apply { mkdirs() }
+                        val cleanName = f.name.substringAfter("_", f.name)
+                        val dst = File(destDir, cleanName)
+                        f.copyTo(dst, overwrite = true)
+                        f.delete()
+                        MediaScannerConnection.scanFile(this, arrayOf(dst.absolutePath), arrayOf("image/jpeg"), null)
+                        Toast.makeText(this, "Recovered to Pictures/Recovered", Toast.LENGTH_SHORT).show()
+                        refreshView()
+                    }
+                    2 -> {
+                        File(item.path).delete()
+                        Toast.makeText(this, "Deleted permanently", Toast.LENGTH_SHORT).show()
+                        refreshView()
+                    }
+                }
             }
-            .setNegativeButton("Delete Permanently") { _, _ ->
-                File(item.path).delete()
-                Toast.makeText(this, "Deleted permanently", Toast.LENGTH_SHORT).show()
-                refreshView()
-            }
-            .setNeutralButton("Cancel", null)
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -476,7 +492,7 @@ class MainActivity : AppCompatActivity() {
             else if (holder is PhotoVH && row is GridRow.Photo) {
                 val size = holder.box.resources.displayMetrics.widthPixels / getSpan()
                 holder.box.layoutParams = ViewGroup.LayoutParams(size, size)
-                Glide.with(holder.img.context).load(row.item.uri).diskCacheStrategy(DiskCacheStrategy.ALL).thumbnail(0.15f).into(holder.img)
+                Glide.with(holder.img.context).load(row.item.uri).diskCacheStrategy(DiskCacheStrategy.ALL).override(256).format(com.bumptech.glide.load.DecodeFormat.PREFER_RGB_565).thumbnail(0.15f).into(holder.img)
                 holder.label.text = row.item.folder
                 holder.label.visibility = if (showFolder) View.VISIBLE else View.GONE
                 holder.tick.visibility = if (isSelected(row.item.path)) View.VISIBLE else View.GONE
