@@ -156,7 +156,15 @@ class EditorActivity : AppCompatActivity() {
         topBar.addView(makeTopBtn("↷", "#CC1E293B", Color.WHITE) { canvasView.redo() })
         topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
         topBar.addView(makeTopBtn("🗑", "#CCEF4444", Color.WHITE) {
-            AlertDialog.Builder(this).setTitle("Clear Page?").setPositiveButton("Clear") { _, _ -> canvasView.clearAll() }.setNegativeButton("Cancel", null).show()
+            val opts = arrayOf("Delete Photo to Bin", "Clear All Drawings")
+            AlertDialog.Builder(this)
+                .setTitle("Delete / Clear")
+                .setItems(opts) { _, which ->
+                    if (which == 0) deletePhotoToBin()
+                    else canvasView.clearAll()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         })
         topBar.addView(View(this), LinearLayout.LayoutParams(8, 1))
         topBar.addView(makeTopBtn("Save", "#10B981", Color.WHITE) { saveAndMoveOldToBin() })
@@ -470,6 +478,40 @@ class EditorActivity : AppCompatActivity() {
         Toast.makeText(this, "Saved!", Toast.LENGTH_SHORT).show()
         finish()
     }
+
+    private fun deletePhotoToBin() {
+        if (sourcePath.isEmpty()) {
+            Toast.makeText(this, "Shared image cannot be deleted", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val orig = File(sourcePath)
+        if (!orig.exists()) {
+            finish()
+            return
+        }
+        val binDir = File(Environment.getExternalStorageDirectory(), "OneFastGallery/.Bin").apply { mkdirs() }
+        val dst = File(binDir, "${System.currentTimeMillis()}_${orig.name}")
+        orig.copyTo(dst, overwrite = true)
+        orig.delete()
+        MediaScannerConnection.scanFile(this, arrayOf(orig.absolutePath), null, null)
+        Toast.makeText(this, "Photo moved to Bin", Toast.LENGTH_SHORT).show()
+
+        val list = MediaSession.items.filter { it.path != sourcePath }
+        MediaSession.items = list
+        if (list.isNotEmpty()) {
+            val nextIdx = MediaSession.currentIndex.coerceIn(0, list.lastIndex)
+            MediaSession.currentIndex = nextIdx
+            val nextItem = list[nextIdx]
+            startActivity(Intent(this, EditorActivity::class.java).apply {
+                putExtra("image_uri", nextItem.uri.toString())
+                putExtra("image_path", nextItem.path)
+                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            })
+            overridePendingTransition(0, 0)
+        }
+        finish()
+        overridePendingTransition(0, 0)
+    }
 }
 
 class ProOneCanvasView(
@@ -489,9 +531,34 @@ class ProOneCanvasView(
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            viewScale = (viewScale * detector.scaleFactor).coerceIn(1f, 8f); invalidate(); return true
+            val oldScale = viewScale
+            val newScale = (viewScale * detector.scaleFactor).coerceIn(1f, 6f)
+            val ratio = newScale / oldScale
+            val cx = width / 2f
+            val cy = height / 2f
+            panX = (panX - (detector.focusX - cx)) * ratio + (detector.focusX - cx)
+            panY = (panY - (detector.focusY - cy)) * ratio + (detector.focusY - cy)
+            viewScale = newScale
+            clampPan()
+            invalidate()
+            return true
         }
     })
+
+    private fun clampPan() {
+        if (viewScale <= 1.02f) {
+            panX = 0f
+            panY = 0f
+            return
+        }
+        val (fit, _, _) = baseFit()
+        val drawnW = baseBitmap.width * fit * viewScale
+        val drawnH = baseBitmap.height * fit * viewScale
+        val maxX = max(0f, (drawnW - width) / 2f)
+        val maxY = max(0f, (drawnH - height) / 2f)
+        panX = panX.coerceIn(-maxX, maxX)
+        panY = panY.coerceIn(-maxY, maxY)
+    }
 
     private val workLayer = Bitmap.createBitmap(baseBitmap.width, baseBitmap.height, Bitmap.Config.ARGB_8888)
     private val workCanvas = Canvas(workLayer)
@@ -702,17 +769,22 @@ class ProOneCanvasView(
         if (event.pointerCount >= 2) {
             isMultiTouch = true; activePath = null
             val fx = (event.getX(0) + event.getX(1)) / 2f; val fy = (event.getY(0) + event.getY(1)) / 2f
-            if (event.actionMasked == MotionEvent.ACTION_MOVE) {
-                val maxX = width * (viewScale - 1f) * 0.55f
-                val maxY = height * (viewScale - 1f) * 0.55f
-                panX = (panX + (fx - lastFocusX) * 0.65f).coerceIn(-maxX, maxX)
-                panY = (panY + (fy - lastFocusY) * 0.65f).coerceIn(-maxY, maxY)
-                invalidate()
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && lastFocusX != 0f && lastFocusY != 0f) {
+                if (!scaleDetector.isInProgress) {
+                    panX += (fx - lastFocusX)
+                    panY += (fy - lastFocusY)
+                    clampPan()
+                    invalidate()
+                }
             }
             lastFocusX = fx; lastFocusY = fy; return true
         }
         if (isMultiTouch) {
-            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) isMultiTouch = false
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                isMultiTouch = false
+                lastFocusX = 0f
+                lastFocusY = 0f
+            }
             return true
         }
 
