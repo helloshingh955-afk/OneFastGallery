@@ -561,8 +561,8 @@ class EditorActivity : AppCompatActivity() {
         var held = false
         val r = Runnable {
             held = true; activeQuickIdx = idx; refreshDots(); savePrefs()
-            showUnifiedPicker("Pen ${idx + 1} Color & Size", quickColors[idx], penSize.toInt(), 1, 28) { c, s ->
-                quickColors[idx] = c; penSize = s.toFloat()
+            showUnifiedPicker("Pen ${idx + 1} Color & Size", quickColors[idx], penSizes[idx].toInt(), 1, 28) { c, s ->
+                quickColors[idx] = c; penSizes[idx] = s.toFloat()
                 savePrefs(); refreshDots()
                 canvasView.setPenColor(c); canvasView.setPenSize(penSizes[activeQuickIdx])
             }
@@ -766,7 +766,7 @@ class ProOneCanvasView(
     }
 
     private var penColor = Color.parseColor("#FF3B30")
-    private val penSizes = floatArrayOf(8f, 4f, 6f)
+    private var penSize = 8f
     private var highColor = Color.parseColor("#FFEB3B")
     private var highSize = 24f
     private var tapeColor = Color.parseColor("#F5EEDC")
