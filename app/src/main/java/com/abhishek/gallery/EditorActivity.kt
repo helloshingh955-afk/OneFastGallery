@@ -291,7 +291,7 @@ class EditorActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 96, 16, 12)
+            setPadding(16, 12, 16, 12)
         }
         topBar.addView(makeTopIconBtn(UiIcon.CLOSE, "#CC1E293B", Color.WHITE) { finish() })
 
