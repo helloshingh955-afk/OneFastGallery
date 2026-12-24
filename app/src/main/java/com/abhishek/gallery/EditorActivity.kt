@@ -1,6 +1,7 @@
 package com.abhishek.gallery
 
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -28,14 +29,172 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+enum class UiIcon {
+    CLOSE, STAR_OUTLINE, STAR_FILLED, FOLDER, UNDO, REDO,
+    CLEAR_ALL, DELETE_TRASH, LOCK, UNLOCK, HIGHLIGHTER,
+    TAPE, ERASER, TEXT_T, IMAGE, CROP
+}
+
+class VectorIconView(
+    context: Context,
+    var icon: UiIcon,
+    var tintColor: Int = Color.WHITE,
+    var strokeDp: Float = 2.1f
+) : View(context) {
+    private val density = context.resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val path = Path()
+
+    fun setIcon(newIcon: UiIcon, newTint: Int = tintColor) {
+        icon = newIcon
+        tintColor = newTint
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c)
+        val cx = width / 2f
+        val cy = height / 2f
+        val s = min(width, height) * 0.28f
+        p.color = tintColor
+        p.strokeWidth = strokeDp * density
+        fillP.color = tintColor
+        path.reset()
+
+        when (icon) {
+            UiIcon.CLOSE -> {
+                c.drawLine(cx - s * 0.7f, cy - s * 0.7f, cx + s * 0.7f, cy + s * 0.7f, p)
+                c.drawLine(cx + s * 0.7f, cy - s * 0.7f, cx - s * 0.7f, cy + s * 0.7f, p)
+            }
+            UiIcon.STAR_OUTLINE, UiIcon.STAR_FILLED -> {
+                val outer = s * 0.95f
+                val inner = s * 0.42f
+                for (i in 0..9) {
+                    val angle = Math.toRadians((-90 + i * 36).toDouble())
+                    val r = if (i % 2 == 0) outer else inner
+                    val px = (cx + Math.cos(angle) * r).toFloat()
+                    val py = (cy + Math.sin(angle) * r).toFloat()
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                c.drawPath(path, if (icon == UiIcon.STAR_FILLED) fillP else p)
+            }
+            UiIcon.FOLDER -> {
+                path.moveTo(cx - s * 0.95f, cy - s * 0.65f)
+                path.lineTo(cx - s * 0.25f, cy - s * 0.65f)
+                path.lineTo(cx - s * 0.05f, cy - s * 0.35f)
+                path.lineTo(cx + s * 0.95f, cy - s * 0.35f)
+                path.lineTo(cx + s * 0.95f, cy + s * 0.7f)
+                path.lineTo(cx - s * 0.95f, cy + s * 0.7f)
+                path.close()
+                c.drawPath(path, p)
+            }
+            UiIcon.UNDO -> {
+                val rect = RectF(cx - s * 0.6f, cy - s * 0.25f, cx + s * 0.8f, cy + s * 0.85f)
+                c.drawArc(rect, 180f, 180f, false, p)
+                c.drawLine(cx - s * 0.6f, cy + s * 0.3f, cx - s * 0.95f, cy - s * 0.1f, p)
+                c.drawLine(cx - s * 0.6f, cy + s * 0.3f, cx - s * 0.2f, cy - s * 0.1f, p)
+            }
+            UiIcon.REDO -> {
+                val rect = RectF(cx - s * 0.8f, cy - s * 0.25f, cx + s * 0.6f, cy + s * 0.85f)
+                c.drawArc(rect, 180f, 180f, false, p)
+                c.drawLine(cx + s * 0.6f, cy + s * 0.3f, cx + s * 0.95f, cy - s * 0.1f, p)
+                c.drawLine(cx + s * 0.6f, cy + s * 0.3f, cx + s * 0.2f, cy - s * 0.1f, p)
+            }
+            UiIcon.CLEAR_ALL -> {
+                c.drawLine(cx - s * 0.85f, cy + s * 0.55f, cx + s * 0.35f, cy - s * 0.65f, p)
+                c.drawLine(cx - s * 0.2f, cy + s * 0.55f, cx + s * 0.85f, cy - s * 0.15f, p)
+                c.drawLine(cx - s * 0.9f, cy + s * 0.8f, cx + s * 0.9f, cy + s * 0.8f, p)
+                c.drawLine(cx - s * 0.75f, cy - s * 0.75f, cx - s * 0.35f, cy - s * 0.35f, p)
+                c.drawLine(cx - s * 0.35f, cy - s * 0.75f, cx - s * 0.75f, cy - s * 0.35f, p)
+            }
+            UiIcon.DELETE_TRASH -> {
+                c.drawLine(cx - s * 0.95f, cy - s * 0.55f, cx + s * 0.95f, cy - s * 0.55f, p)
+                c.drawLine(cx - s * 0.35f, cy - s * 0.9f, cx + s * 0.35f, cy - s * 0.9f, p)
+                c.drawLine(cx - s * 0.7f, cy - s * 0.35f, cx - s * 0.52f, cy + s * 0.88f, p)
+                c.drawLine(cx + s * 0.7f, cy - s * 0.35f, cx + s * 0.52f, cy + s * 0.88f, p)
+                c.drawLine(cx - s * 0.52f, cy + s * 0.88f, cx + s * 0.52f, cy + s * 0.88f, p)
+                c.drawLine(cx - s * 0.2f, cy - s * 0.15f, cx - s * 0.15f, cy + s * 0.58f, p)
+                c.drawLine(cx + s * 0.2f, cy - s * 0.15f, cx + s * 0.15f, cy + s * 0.58f, p)
+            }
+            UiIcon.LOCK, UiIcon.UNLOCK -> {
+                val body = RectF(cx - s * 0.7f, cy - s * 0.1f, cx + s * 0.7f, cy + s * 0.85f)
+                c.drawRoundRect(body, s * 0.2f, s * 0.2f, p)
+                val shackle = RectF(cx - s * 0.42f, cy - s * 0.82f, cx + s * 0.42f, cy - s * 0.05f)
+                if (icon == UiIcon.LOCK) {
+                    c.drawArc(shackle, 180f, 180f, false, p)
+                } else {
+                    c.drawArc(shackle, 180f, 145f, false, p)
+                }
+                c.drawCircle(cx, cy + s * 0.36f, s * 0.12f, fillP)
+            }
+            UiIcon.HIGHLIGHTER -> {
+                path.moveTo(cx - s * 0.25f, cy + s * 0.5f)
+                path.lineTo(cx + s * 0.45f, cy - s * 0.8f)
+                path.lineTo(cx + s * 0.85f, cy - s * 0.45f)
+                path.lineTo(cx + s * 0.15f, cy + s * 0.75f)
+                path.close()
+                c.drawPath(path, p)
+                c.drawLine(cx - s * 0.55f, cy + s * 0.8f, cx + s * 0.1f, cy + s * 0.8f, p)
+                c.drawLine(cx - s * 0.45f, cy + s * 0.75f, cx - s * 0.2f, cy + s * 0.45f, p)
+            }
+            UiIcon.TAPE -> {
+                val r = RectF(cx - s * 0.95f, cy - s * 0.42f, cx + s * 0.95f, cy + s * 0.42f)
+                c.drawRoundRect(r, s * 0.12f, s * 0.12f, p)
+                c.drawLine(cx - s * 0.6f, cy - s * 0.42f, cx - s * 0.6f, cy + s * 0.42f, p)
+                c.drawLine(cx + s * 0.6f, cy - s * 0.42f, cx + s * 0.6f, cy + s * 0.42f, p)
+            }
+            UiIcon.ERASER -> {
+                path.moveTo(cx - s * 0.8f, cy + s * 0.25f)
+                path.lineTo(cx + s * 0.15f, cy - s * 0.7f)
+                path.lineTo(cx + s * 0.85f, cy)
+                path.lineTo(cx - s * 0.1f, cy + s * 0.85f)
+                path.lineTo(cx - s * 0.55f, cy + s * 0.85f)
+                path.close()
+                c.drawPath(path, p)
+                c.drawLine(cx - s * 0.25f, cy + s * 0.85f, cx + s * 0.8f, cy + s * 0.85f, p)
+            }
+            UiIcon.TEXT_T -> {
+                c.drawLine(cx - s * 0.72f, cy - s * 0.7f, cx + s * 0.72f, cy - s * 0.7f, p)
+                c.drawLine(cx, cy - s * 0.7f, cx, cy + s * 0.78f, p)
+                c.drawLine(cx - s * 0.3f, cy + s * 0.78f, cx + s * 0.3f, cy + s * 0.78f, p)
+            }
+            UiIcon.IMAGE -> {
+                val frame = RectF(cx - s * 0.88f, cy - s * 0.72f, cx + s * 0.88f, cy + s * 0.72f)
+                c.drawRoundRect(frame, s * 0.18f, s * 0.18f, p)
+                c.drawCircle(cx - s * 0.4f, cy - s * 0.28f, s * 0.14f, fillP)
+                path.moveTo(cx - s * 0.75f, cy + s * 0.52f)
+                path.lineTo(cx - s * 0.2f, cy)
+                path.lineTo(cx + s * 0.18f, cy + s * 0.38f)
+                path.lineTo(cx + s * 0.48f, cy + s * 0.08f)
+                path.lineTo(cx + s * 0.75f, cy + s * 0.52f)
+                c.drawPath(path, p)
+            }
+            UiIcon.CROP -> {
+                c.drawLine(cx - s * 0.48f, cy - s * 0.85f, cx - s * 0.48f, cy + s * 0.48f, p)
+                c.drawLine(cx - s * 0.48f, cy + s * 0.48f, cx + s * 0.85f, cy + s * 0.48f, p)
+                c.drawLine(cx - s * 0.85f, cy - s * 0.48f, cx + s * 0.48f, cy - s * 0.48f, p)
+                c.drawLine(cx + s * 0.48f, cy - s * 0.48f, cx + s * 0.48f, cy + s * 0.85f, p)
+            }
+        }
+    }
+}
+
 class EditorActivity : AppCompatActivity() {
     private lateinit var canvasView: ProOneCanvasView
-    private lateinit var overlayCropBtn: TextView
-    private lateinit var highBtn: TextView
-    private lateinit var tapeBtn: TextView
-    private lateinit var imgBtn: TextView
-    private lateinit var lockBtn: TextView
-    private lateinit var starBtn: TextView
+    private lateinit var overlayCropBtn: VectorIconView
+    private lateinit var highBtn: VectorIconView
+    private lateinit var tapeBtn: VectorIconView
+    private lateinit var imgBtn: VectorIconView
+    private lateinit var lockBtn: VectorIconView
+    private lateinit var starBtn: VectorIconView
     private lateinit var counterText: TextView
     private lateinit var dot1: View
     private lateinit var dot2: View
@@ -102,7 +261,7 @@ class EditorActivity : AppCompatActivity() {
             onOverlayState = { hasImageOverlay, isCropMode ->
                 overlayCropBtn.visibility = if (hasImageOverlay) View.VISIBLE else View.GONE
                 overlayCropBtn.background = makePillBg(if (isCropMode) "#F5B82E" else "#33FFFFFF", 24f)
-                overlayCropBtn.setTextColor(if (isCropMode) Color.BLACK else Color.WHITE)
+                overlayCropBtn.setIcon(UiIcon.CROP, if (isCropMode) Color.BLACK else Color.WHITE)
             },
             onSwipe = { dir ->
                 val list = MediaSession.items
@@ -128,12 +287,13 @@ class EditorActivity : AppCompatActivity() {
 
         root.addView(canvasView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+        // Top Bar with pure Vector Icons + status bar safe padding
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(16, 96, 16, 12)
         }
-        topBar.addView(makeTopBtn("✕", "#CC1E293B", Color.WHITE) { finish() })
+        topBar.addView(makeTopIconBtn(UiIcon.CLOSE, "#CC1E293B", Color.WHITE) { finish() })
 
         val total = MediaSession.items.size
         val cur = if (total > 0) (MediaSession.currentIndex + 1).coerceIn(1, total) else 1
@@ -144,35 +304,42 @@ class EditorActivity : AppCompatActivity() {
         topBar.addView(counterText)
         topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
-        starBtn = makeTopBtn(if (isStarred()) "★" else "☆", "#CC1E293B", if (isStarred()) Color.parseColor("#FACC15") else Color.WHITE) {
-            toggleStar()
-        }
+        starBtn = makeTopIconBtn(
+            if (isStarred()) UiIcon.STAR_FILLED else UiIcon.STAR_OUTLINE,
+            "#CC1E293B",
+            if (isStarred()) Color.parseColor("#FACC15") else Color.WHITE
+        ) { toggleStar() }
         topBar.addView(starBtn)
         topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
-        topBar.addView(makeTopBtn("📁", "#CC1E293B", Color.WHITE) { showMoveCopyDialog() })
+        topBar.addView(makeTopIconBtn(UiIcon.FOLDER, "#CC1E293B", Color.WHITE) { showMoveCopyDialog() })
         topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
-        topBar.addView(makeTopBtn("↶", "#CC1E293B", Color.WHITE) { canvasView.undo() })
+        topBar.addView(makeTopIconBtn(UiIcon.UNDO, "#CC1E293B", Color.WHITE) { canvasView.undo() })
         topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
-        topBar.addView(makeTopBtn("↷", "#CC1E293B", Color.WHITE) { canvasView.redo() })
+        topBar.addView(makeTopIconBtn(UiIcon.REDO, "#CC1E293B", Color.WHITE) { canvasView.redo() })
         topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
-        // Custom Clear All Drawings button (Amber broom/erase-all vector icon)
-        topBar.addView(makeCustomIconBtn("#CCF59E0B", isDelete = false) {
+        // Separate Clear All Drawings Vector Icon
+        topBar.addView(makeTopIconBtn(UiIcon.CLEAR_ALL, "#CCF59E0B", Color.WHITE) {
             canvasView.clearAll()
             Toast.makeText(this, "Drawings cleared", Toast.LENGTH_SHORT).show()
         })
         topBar.addView(View(this), LinearLayout.LayoutParams(6, 1))
-        // Custom Delete Photo button (Red trash can vector icon)
-        topBar.addView(makeCustomIconBtn("#CCEF4444", isDelete = true) {
+        // Separate Delete Photo Vector Icon
+        topBar.addView(makeTopIconBtn(UiIcon.DELETE_TRASH, "#CCEF4444", Color.WHITE) {
             deletePhotoToBin()
         })
         topBar.addView(View(this), LinearLayout.LayoutParams(8, 1))
-        topBar.addView(makeTopBtn("Save", "#10B981", Color.WHITE) { saveAndMoveOldToBin() })
+        topBar.addView(TextView(this).apply {
+            text = "Save"; textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = makePillBg("#10B981", 36f); setPadding(20, 10, 20, 10)
+            setOnClickListener { saveAndMoveOldToBin() }
+        })
         root.addView(topBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
+        // Bottom Dock with pure Vector Icons
         val bottomDock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(8, 0, 8, 22)
+            setPadding(8, 0, 8, 26)
         }
         val toolBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -181,38 +348,40 @@ class EditorActivity : AppCompatActivity() {
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Color.parseColor("#E60F172A"), Color.parseColor("#E61E293B"))
             ).apply { cornerRadius = 56f; setStroke(2, Color.parseColor("#33FFFFFF")) }
-            setPadding(14, 8, 14, 8)
+            setPadding(14, 10, 14, 10)
         }
 
-        lockBtn = TextView(this).apply {
-            text = "🔒"; textSize = 22f; setTextColor(Color.parseColor("#F5B82E")); gravity = Gravity.CENTER
-            setPadding(14, 10, 14, 10)
+        // 1. Lock Vector Icon
+        lockBtn = VectorIconView(this, UiIcon.LOCK, Color.parseColor("#F5B82E")).apply {
+            layoutParams = LinearLayout.LayoutParams(74, 74)
             setOnClickListener {
-                val unlock = (text == "🔒")
-                text = if (unlock) "🔓" else "🔒"
-                setTextColor(if (unlock) Color.parseColor("#22C55E") else Color.parseColor("#F5B82E"))
+                val unlock = (icon == UiIcon.LOCK)
+                setIcon(if (unlock) UiIcon.UNLOCK else UiIcon.LOCK, if (unlock) Color.parseColor("#22C55E") else Color.parseColor("#F5B82E"))
                 canvasView.setMode(if (unlock) ProOneCanvasView.Mode.PEN else ProOneCanvasView.Mode.VIEW)
                 updateToolHighlights()
             }
         }
         toolBar.addView(lockBtn)
 
+        // 2. 3 Quick Color Dots
         dot1 = makeColorDot(0)
         dot2 = makeColorDot(1)
         dot3 = makeColorDot(2)
         toolBar.addView(dot1); toolBar.addView(dot2); toolBar.addView(dot3)
 
-        highBtn = makeHoldToolBtn("🖍", highColor, 200L,
+        // 3. Highlighter Vector Icon
+        highBtn = makeHoldVectorBtn(UiIcon.HIGHLIGHTER, highColor, 200L,
             onTap = { unlockIfNeeded(); canvasView.setMode(ProOneCanvasView.Mode.HIGHLIGHTER); updateToolHighlights() },
             onHold = { showUnifiedPicker("Highlighter Color & Size", highColor, highSize.toInt(), 10, 70) { c, s ->
                 highColor = c; highSize = s.toFloat()
-                savePrefs(); highBtn.setTextColor(highColor)
+                savePrefs(); highBtn.setIcon(UiIcon.HIGHLIGHTER, highColor)
                 canvasView.setHighConfig(highColor, highSize)
             }}
         )
         toolBar.addView(highBtn)
 
-        tapeBtn = makeHoldToolBtn("▭", tapeColor, 300L,
+        // 4. Tape Vector Icon (300ms hold = Soft Tape Eraser)
+        tapeBtn = makeHoldVectorBtn(UiIcon.TAPE, tapeColor, 300L,
             onTap = { unlockIfNeeded(); canvasView.setMode(ProOneCanvasView.Mode.TAPE); updateToolHighlights() },
             onHold = {
                 unlockIfNeeded()
@@ -223,18 +392,21 @@ class EditorActivity : AppCompatActivity() {
         )
         toolBar.addView(tapeBtn)
 
-        toolBar.addView(makeHoldToolBtn("⌫", Color.WHITE, 250L,
+        // 5. Eraser Vector Icon (250ms hold = Tape Color & Size Picker)
+        toolBar.addView(makeHoldVectorBtn(UiIcon.ERASER, Color.WHITE, 250L,
             onTap = { unlockIfNeeded(); canvasView.setMode(ProOneCanvasView.Mode.ERASER); updateToolHighlights() },
             onHold = { showUnifiedPicker("Tape Color & Size", tapeColor, tapeSize.toInt(), 18, 90) { c, s ->
                 tapeColor = c; tapeSize = s.toFloat()
-                savePrefs(); tapeBtn.setTextColor(tapeColor)
+                savePrefs(); tapeBtn.setIcon(UiIcon.TAPE, tapeColor)
                 canvasView.setTapeConfig(tapeColor, tapeSize)
             }}
         ))
 
-        toolBar.addView(makeHoldToolBtn("T", Color.WHITE, 250L, { unlockIfNeeded(); showTextDialog() }, {}))
+        // 6. Text Vector Icon
+        toolBar.addView(makeHoldVectorBtn(UiIcon.TEXT_T, Color.WHITE, 250L, { unlockIfNeeded(); showTextDialog() }, {}))
 
-        imgBtn = makeHoldToolBtn("🖼", Color.WHITE, 300L,
+        // 7. Image Overlay Vector Icon (300ms hold = Soft Image Eraser)
+        imgBtn = makeHoldVectorBtn(UiIcon.IMAGE, Color.WHITE, 300L,
             onTap = { unlockIfNeeded(); pickImage.launch("image/*") },
             onHold = {
                 unlockIfNeeded()
@@ -245,11 +417,11 @@ class EditorActivity : AppCompatActivity() {
         )
         toolBar.addView(imgBtn)
 
-        overlayCropBtn = TextView(this).apply {
-            text = "✂"; textSize = 21f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        // 8. Crop Vector Icon
+        overlayCropBtn = VectorIconView(this, UiIcon.CROP, Color.WHITE).apply {
+            layoutParams = LinearLayout.LayoutParams(72, 72)
             visibility = View.GONE
             background = makePillBg("#33FFFFFF", 24f)
-            setPadding(16, 10, 16, 10)
             setOnClickListener { canvasView.toggleOverlayCropMode() }
         }
         toolBar.addView(overlayCropBtn)
@@ -257,6 +429,30 @@ class EditorActivity : AppCompatActivity() {
         bottomDock.addView(toolBar)
         root.addView(bottomDock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         setContentView(root)
+    }
+
+    private fun makeTopIconBtn(icon: UiIcon, bg: String, tint: Int, onClick: () -> Unit): VectorIconView {
+        return VectorIconView(this, icon, tint).apply {
+            layoutParams = LinearLayout.LayoutParams(74, 74)
+            background = makePillBg(bg, 37f)
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makeHoldVectorBtn(icon: UiIcon, tint: Int, delayMs: Long, onTap: () -> Unit, onHold: () -> Unit): VectorIconView {
+        return VectorIconView(this, icon, tint).apply {
+            layoutParams = LinearLayout.LayoutParams(74, 74)
+            var held = false
+            val r = Runnable { held = true; onHold() }
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { held = false; holdHandler.postDelayed(r, delayMs); true }
+                    MotionEvent.ACTION_UP -> { holdHandler.removeCallbacks(r); if (!held) onTap(); true }
+                    MotionEvent.ACTION_CANCEL -> { holdHandler.removeCallbacks(r); true }
+                    else -> false
+                }
+            }
+        }
     }
 
     private fun isStarred(): Boolean {
@@ -270,11 +466,11 @@ class EditorActivity : AppCompatActivity() {
         if (!orig.exists()) return
         val target = File(starDir, orig.name)
         if (target.exists()) {
-            target.delete(); starBtn.text = "☆"; starBtn.setTextColor(Color.WHITE)
+            target.delete(); starBtn.setIcon(UiIcon.STAR_OUTLINE, Color.WHITE)
             MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), null, null)
             Toast.makeText(this, "Removed from Starred", Toast.LENGTH_SHORT).show()
         } else {
-            orig.copyTo(target, overwrite = true); starBtn.text = "★"; starBtn.setTextColor(Color.parseColor("#FACC15"))
+            orig.copyTo(target, overwrite = true); starBtn.setIcon(UiIcon.STAR_FILLED, Color.parseColor("#FACC15"))
             MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), arrayOf("image/jpeg"), null)
             Toast.makeText(this, "Added to Starred", Toast.LENGTH_SHORT).show()
         }
@@ -320,7 +516,7 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun unlockIfNeeded() {
-        if (lockBtn.text == "🔒") { lockBtn.text = "🔓"; lockBtn.setTextColor(Color.parseColor("#22C55E")) }
+        if (lockBtn.icon == UiIcon.LOCK) { lockBtn.setIcon(UiIcon.UNLOCK, Color.parseColor("#22C55E")) }
     }
 
     private fun updateToolHighlights() {
@@ -348,23 +544,6 @@ class EditorActivity : AppCompatActivity() {
             .putInt("high_color", highColor).putFloat("high_size", highSize)
             .putInt("tape_color", tapeColor).putFloat("tape_size", tapeSize)
             .apply()
-    }
-
-    private fun makeHoldToolBtn(icon: String, tint: Int, delayMs: Long, onTap: () -> Unit, onHold: () -> Unit): TextView {
-        return TextView(this).apply {
-            text = icon; textSize = 22f; setTextColor(tint); gravity = Gravity.CENTER
-            setPadding(16, 10, 16, 10)
-            var held = false
-            val r = Runnable { held = true; onHold() }
-            setOnTouchListener { _, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { held = false; holdHandler.postDelayed(r, delayMs); true }
-                    MotionEvent.ACTION_UP -> { holdHandler.removeCallbacks(r); if (!held) onTap(); true }
-                    MotionEvent.ACTION_CANCEL -> { holdHandler.removeCallbacks(r); true }
-                    else -> false
-                }
-            }
-        }
     }
 
     private fun makeColorDot(idx: Int): View = View(this).apply {
@@ -437,50 +616,6 @@ class EditorActivity : AppCompatActivity() {
     private fun makePillBg(hex: String, r: Float) = GradientDrawable().apply {
         setColor(Color.parseColor(hex)); cornerRadius = r; setStroke(1, Color.parseColor("#33FFFFFF"))
     }
-    private fun makeTopBtn(text: String, bg: String, fg: Int, onClick: () -> Unit) = TextView(this).apply {
-        this.text = text; textSize = 14f; setTextColor(fg); gravity = Gravity.CENTER
-        background = makePillBg(bg, 36f); setPadding(18, 10, 18, 10)
-        setOnClickListener { onClick() }
-    }
-
-    private fun makeCustomIconBtn(bg: String, isDelete: Boolean, onClick: () -> Unit): View {
-        return object : View(this) {
-            private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.STROKE
-                strokeWidth = 4.2f
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-            }
-            override fun onDraw(c: Canvas) {
-                super.onDraw(c)
-                val cx = width / 2f
-                val cy = height / 2f
-                val s = min(width, height) * 0.24f
-                if (isDelete) {
-                    // Custom Trash Can Logo (Delete Photo)
-                    c.drawLine(cx - s * 1.15f, cy - s * 0.7f, cx + s * 1.15f, cy - s * 0.7f, p)
-                    c.drawLine(cx - s * 0.4f, cy - s * 1.1f, cx + s * 0.4f, cy - s * 1.1f, p)
-                    c.drawLine(cx - s * 0.85f, cy - s * 0.45f, cx - s * 0.65f, cy + s * 1.05f, p)
-                    c.drawLine(cx + s * 0.85f, cy - s * 0.45f, cx + s * 0.65f, cy + s * 1.05f, p)
-                    c.drawLine(cx - s * 0.65f, cy + s * 1.05f, cx + s * 0.65f, cy + s * 1.05f, p)
-                    c.drawLine(cx - s * 0.25f, cy - s * 0.25f, cx - s * 0.2f, cy + s * 0.7f, p)
-                    c.drawLine(cx + s * 0.25f, cy - s * 0.25f, cx + s * 0.2f, cy + s * 0.7f, p)
-                } else {
-                    // Custom Clear All Drawings Logo (Spark/Crossed Strokes)
-                    c.drawLine(cx - s * 0.9f, cy + s * 0.8f, cx + s * 0.4f, cy - s * 0.8f, p)
-                    c.drawLine(cx - s * 0.25f, cy + s * 0.8f, cx + s * 0.95f, cy - s * 0.2f, p)
-                    c.drawLine(cx - s * 1.0f, cy + s * 1.0f, cx + s * 1.0f, cy + s * 1.0f, p)
-                    c.drawLine(cx - s * 0.85f, cy - s * 0.85f, cx - s * 0.35f, cy - s * 0.35f, p)
-                    c.drawLine(cx - s * 0.35f, cy - s * 0.85f, cx - s * 0.85f, cy - s * 0.35f, p)
-                }
-            }
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(76, 76)
-            background = makePillBg(bg, 38f)
-            setOnClickListener { onClick() }
-        }
-    }
 
     private fun showTextDialog() {
         val et = EditText(this).apply { hint = "Type text..." }
@@ -523,13 +658,9 @@ class EditorActivity : AppCompatActivity() {
             return
         }
         val orig = File(sourcePath)
-        if (!orig.exists()) {
-            finish()
-            return
-        }
+        if (!orig.exists()) { finish(); return }
         val binDir = File(Environment.getExternalStorageDirectory(), "OneFastGallery/.Bin").apply { mkdirs() }
-        val dst = File(binDir, "${System.currentTimeMillis()}_${orig.name}")
-        orig.copyTo(dst, overwrite = true)
+        orig.copyTo(File(binDir, "${System.currentTimeMillis()}_${orig.name}"), overwrite = true)
         orig.delete()
         MediaScannerConnection.scanFile(this, arrayOf(orig.absolutePath), null, null)
         Toast.makeText(this, "Photo moved to Bin", Toast.LENGTH_SHORT).show()
@@ -553,7 +684,7 @@ class EditorActivity : AppCompatActivity() {
 }
 
 class ProOneCanvasView(
-    context: android.content.Context,
+    context: Context,
     private var baseBitmap: Bitmap,
     private val onOverlayState: (hasImage: Boolean, isCropMode: Boolean) -> Unit,
     private val onSwipe: (dir: Int) -> Unit = {}
@@ -572,8 +703,7 @@ class ProOneCanvasView(
             val oldScale = viewScale
             val newScale = (viewScale * detector.scaleFactor).coerceIn(1f, 6f)
             val ratio = newScale / oldScale
-            val cx = width / 2f
-            val cy = height / 2f
+            val cx = width / 2f; val cy = height / 2f
             panX = (panX - (detector.focusX - cx)) * ratio + (detector.focusX - cx)
             panY = (panY - (detector.focusY - cy)) * ratio + (detector.focusY - cy)
             viewScale = newScale
@@ -584,11 +714,7 @@ class ProOneCanvasView(
     })
 
     private fun clampPan() {
-        if (viewScale <= 1.02f) {
-            panX = 0f
-            panY = 0f
-            return
-        }
+        if (viewScale <= 1.02f) { panX = 0f; panY = 0f; return }
         val (fit, _, _) = baseFit()
         val drawnW = baseBitmap.width * fit * viewScale
         val drawnH = baseBitmap.height * fit * viewScale
@@ -794,7 +920,6 @@ class ProOneCanvasView(
                 canvas.drawText("×", ov.rect.left, ov.rect.top + r * 0.35f, iconPaint.apply { textSize = r * 1.3f })
                 canvas.drawCircle(ov.rect.right, ov.rect.bottom, r, barPaint)
                 canvas.drawText("⤢", ov.rect.right, ov.rect.bottom + r * 0.35f, iconPaint.apply { textSize = r * 1.1f })
-                // Green ✓ Bake-in button at Top-Right
                 canvas.drawCircle(ov.rect.right, ov.rect.top, r, tickBgPaint)
                 canvas.drawText("✓", ov.rect.right, ov.rect.top + r * 0.35f, tickTxtPaint.apply { textSize = r * 1.2f })
             }
@@ -809,19 +934,15 @@ class ProOneCanvasView(
             val fx = (event.getX(0) + event.getX(1)) / 2f; val fy = (event.getY(0) + event.getY(1)) / 2f
             if (event.actionMasked == MotionEvent.ACTION_MOVE && lastFocusX != 0f && lastFocusY != 0f) {
                 if (!scaleDetector.isInProgress) {
-                    panX += (fx - lastFocusX)
-                    panY += (fy - lastFocusY)
-                    clampPan()
-                    invalidate()
+                    panX += (fx - lastFocusX); panY += (fy - lastFocusY)
+                    clampPan(); invalidate()
                 }
             }
             lastFocusX = fx; lastFocusY = fy; return true
         }
         if (isMultiTouch) {
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                isMultiTouch = false
-                lastFocusX = 0f
-                lastFocusY = 0f
+                isMultiTouch = false; lastFocusX = 0f; lastFocusY = 0f
             }
             return true
         }
@@ -988,7 +1109,6 @@ class ProOneCanvasView(
             invalidate(); return true
         }
 
-        // Copperplate Pointed-Pen Calligraphy
         when (event.action) {
             MotionEvent.ACTION_DOWN -> { pushSnapshot(); smoothX = x; smoothY = y; lastNibW = penSize * 0.4f; inkPaint.color = penColor }
             MotionEvent.ACTION_MOVE -> {
