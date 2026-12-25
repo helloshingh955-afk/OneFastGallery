@@ -656,6 +656,9 @@ class EditorActivity : AppCompatActivity() {
                 MediaScannerConnection.scanFile(this, arrayOf(outFile.absolutePath), arrayOf("image/jpeg"), null)
             }
         }.start()
+        lockBtn.setIcon(UiIcon.LOCK, Color.parseColor("#F5B82E"))
+        canvasView.setMode(ProOneCanvasView.Mode.VIEW)
+        updateToolHighlights()
         Toast.makeText(this, "Saved!", Toast.LENGTH_SHORT).show()
     }
 
