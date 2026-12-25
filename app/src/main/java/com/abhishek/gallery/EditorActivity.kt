@@ -657,7 +657,6 @@ class EditorActivity : AppCompatActivity() {
             }
         }.start()
         Toast.makeText(this, "Saved!", Toast.LENGTH_SHORT).show()
-        finish()
     }
 
     private fun deletePhotoToBin() {

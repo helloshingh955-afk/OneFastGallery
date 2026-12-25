@@ -93,7 +93,15 @@ class MainActivity : AppCompatActivity() {
                     selectedAlbum = item.folder
                     refreshView()
                 } else if (currentTab == 2) {
-                    showBinItemDialog(item)
+                    val binList = binDir.listFiles()?.sortedByDescending { it.lastModified() }?.map {
+                        MediaItem(Uri.fromFile(it), it.name, "Bin", it.lastModified(), it.lastModified(), it.absolutePath)
+                    } ?: listOf(item)
+                    MediaSession.items = binList
+                    MediaSession.currentIndex = binList.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+                    startActivity(Intent(this, EditorActivity::class.java).apply {
+                        putExtra("image_uri", item.uri.toString())
+                        putExtra("image_path", item.path)
+                    })
                 } else {
                     val activeList = if (currentTab == 1 && selectedAlbum != null) allPhotos.filter { it.folder == selectedAlbum } else allPhotos
                     MediaSession.items = activeList
