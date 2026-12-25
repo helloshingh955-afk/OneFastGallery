@@ -401,14 +401,13 @@ class EditorActivity : AppCompatActivity() {
         // 6. Text Vector Icon
         toolBar.addView(makeHoldVectorBtn(UiIcon.TEXT_T, Color.WHITE, 250L, { unlockIfNeeded(); showTextDialog() }, {}))
 
-        // 7. Image Overlay Vector Icon (300ms hold = Soft Image Eraser)
+        // 7. Image Overlay Vector Icon (300ms hold = Toggle Crop Mode)
         imgBtn = makeHoldVectorBtn(UiIcon.IMAGE, Color.WHITE, 300L,
             onTap = { unlockIfNeeded(); pickImage.launch("image/*") },
             onHold = {
                 unlockIfNeeded()
-                canvasView.setMode(ProOneCanvasView.Mode.IMAGE_ERASER)
-                updateToolHighlights()
-                Toast.makeText(this, "Soft Image Eraser ON", Toast.LENGTH_SHORT).show()
+                canvasView.toggleOverlayCropMode()
+                Toast.makeText(this, "Crop Mode toggled", Toast.LENGTH_SHORT).show()
             }
         )
         toolBar.addView(imgBtn)
@@ -852,8 +851,8 @@ class ProOneCanvasView(
         val w = baseBitmap.width * 0.5f; val h = w / aspect
         val cx = baseBitmap.width / 2f; val cy = baseBitmap.height / 2f
         val item = OverlayItem(mut, RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), RectF(0f, 0f, mut.width.toFloat(), mut.height.toFloat()))
-        overlays.add(item); selectedOverlay = item; mode = Mode.OVERLAY; overlayCropMode = false
-        onOverlayState(true, false); invalidate()
+        overlays.add(item); selectedOverlay = item; mode = Mode.OVERLAY; overlayCropMode = true
+        onOverlayState(true, true); invalidate()
     }
 
     fun addOverlayText(text: String, color: Int, bold: Boolean, fill: Boolean) {
@@ -919,6 +918,28 @@ class ProOneCanvasView(
             if (ov === selectedOverlay && mode != Mode.IMAGE_ERASER) {
                 boxPaint.color = if (overlayCropMode) Color.parseColor("#F5B82E") else Color.parseColor("#38BDF8")
                 canvas.drawRect(ov.rect, boxPaint)
+                if (overlayCropMode) {
+                    val u2 = 1f / (fit * viewScale)
+                    val len = 46f * u2
+                    val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.WHITE
+                        style = Paint.Style.STROKE
+                        strokeWidth = 9f * u2
+                        strokeCap = Paint.Cap.SQUARE
+                    }
+                    // Top-Left L
+                    canvas.drawLine(ov.rect.left, ov.rect.top, ov.rect.left + len, ov.rect.top, cornerPaint)
+                    canvas.drawLine(ov.rect.left, ov.rect.top, ov.rect.left, ov.rect.top + len, cornerPaint)
+                    // Top-Right L
+                    canvas.drawLine(ov.rect.right, ov.rect.top, ov.rect.right - len, ov.rect.top, cornerPaint)
+                    canvas.drawLine(ov.rect.right, ov.rect.top, ov.rect.right, ov.rect.top + len, cornerPaint)
+                    // Bottom-Left L
+                    canvas.drawLine(ov.rect.left, ov.rect.bottom, ov.rect.left + len, ov.rect.bottom, cornerPaint)
+                    canvas.drawLine(ov.rect.left, ov.rect.bottom, ov.rect.left, ov.rect.bottom - len, cornerPaint)
+                    // Bottom-Right L
+                    canvas.drawLine(ov.rect.right, ov.rect.bottom, ov.rect.right - len, ov.rect.bottom, cornerPaint)
+                    canvas.drawLine(ov.rect.right, ov.rect.bottom, ov.rect.right, ov.rect.bottom - len, cornerPaint)
+                }
                 val u = 1f / (fit * viewScale)
                 val r = 22f * u; val barLen = 38f * u; val barThick = 8f * u
                 canvas.drawRoundRect(ov.rect.left - barThick/2, ov.rect.centerY() - barLen/2, ov.rect.left + barThick/2, ov.rect.centerY() + barLen/2, barThick, barThick, barPaint)
