@@ -274,9 +274,11 @@ class EditorActivity : AppCompatActivity() {
                         putExtra("image_path", nextItem.path)
                         addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
                     })
-                    overridePendingTransition(0, 0)
+                    if (dir > 0) overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left)
+                    else overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right)
                     finish()
-                    overridePendingTransition(0, 0)
+                    if (dir > 0) overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left)
+                    else overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right)
                 }
             }
         )
