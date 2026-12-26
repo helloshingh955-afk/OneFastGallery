@@ -273,8 +273,6 @@ class EditorActivity : AppCompatActivity() {
                         putExtra("image_uri", nextItem.uri.toString())
                         putExtra("image_path", nextItem.path)
                     })
-                    if (dir > 0) overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left)
-                    else overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right)
                     finish()
                     if (dir > 0) overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left)
                     else overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right)
@@ -685,12 +683,10 @@ class EditorActivity : AppCompatActivity() {
             startActivity(Intent(this, EditorActivity::class.java).apply {
                 putExtra("image_uri", nextItem.uri.toString())
                 putExtra("image_path", nextItem.path)
-                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             })
-            overridePendingTransition(0, 0)
+            overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left)
         }
         finish()
-        overridePendingTransition(0, 0)
     }
 }
 
